@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>3D Anatomie člověka</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    :root {
+      --bg: #0b0f14; --panel: rgba(12,16,24,0.96); --border: #2a3544;
+      --text: #e8eef5; --muted: #8b9aab; --label: #6a7a8c;
+      --btn: #182230; --btn-border: #2e3d50; --accent: #4da3ff; --ok: #3dd68c;
+      --touch: 48px;
+    }
+    html, body { height: 100%; overflow: hidden; touch-action: none; }
+    body { background: var(--bg); font-family: system-ui, -apple-system, sans-serif; color: var(--text); }
+    #canvas-container { position: fixed; inset: 0; z-index: 0; }
+    #canvas-container canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+    #draw-canvas {
+      position: fixed; inset: 0; z-index: 2; pointer-events: none; touch-action: none;
+    }
+    #draw-canvas.active { pointer-events: auto; cursor: crosshair; }
+    #hud {
+      position: fixed; top: 8px; right: 8px; z-index: 30;
+      background: rgba(0,0,0,0.75); color: #9fefb0; font: 12px/1.4 ui-monospace, monospace;
+      padding: 8px 10px; border-radius: 8px; max-width: 55vw; pointer-events: none;
+    }
+    #menu-toggle {
+      position: fixed; top: 12px; left: 12px; z-index: 25;
+      width: 52px; height: 52px; border-radius: 14px; display: none;
+      align-items: center; justify-content: center; font-size: 22px;
+      background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    }
+    body.menu-collapsed #menu-toggle { display: flex; }
+    body.menu-collapsed #ui { display: none; }
+    #ui {
+      position: fixed; top: 10px; left: 10px; z-index: 20;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 14px; width: min(310px, calc(100vw - 20px));
+      max-height: calc(100vh - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+      touch-action: pan-y; box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+    }
+    #ui h1 { font-size: 17px; font-weight: 700; }
+    #ui .sub { font-size: 12px; color: var(--muted); margin: 2px 0 12px; }
+    .section { margin-bottom: 14px; }
+    .section-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--label); margin-bottom: 8px; display: flex; justify-content: space-between;
+      min-height: 28px; align-items: center; cursor: pointer;
+    }
+    .section.collapsed .section-body { display: none; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--btn); border: 1px solid var(--btn-border); color: var(--text);
+      padding: 12px 14px; border-radius: 12px; font-size: 14px; font-weight: 600;
+      min-height: var(--touch); min-width: var(--touch); touch-action: manipulation;
+    }
+    button:active { transform: scale(0.97); }
+    button.active { background: #153528; border-color: #2ea043; color: #3dd68c; }
+    button.active-blue { background: #15304a; border-color: #388bfd; color: #4da3ff; }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 44px; }
+    .slider-row label { font-size: 13px; color: var(--muted); min-width: 70px; }
+    input[type="range"] {
+      flex: 1; height: 28px; -webkit-appearance: none; background: transparent; touch-action: none;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px; background: var(--btn-border); border-radius: 4px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%;
+      background: var(--accent); border: 3px solid #fff; margin-top: -10px;
+    }
+    #search {
+      width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--btn-border);
+      background: var(--btn); color: var(--text); font-size: 15px; min-height: var(--touch);
+    }
+    #search-results {
+      margin-top: 6px; max-height: 160px; overflow-y: auto; border-radius: 12px;
+      border: 1px solid var(--border); display: none;
+    }
+    #search-results div {
+      padding: 14px; font-size: 14px; border-bottom: 1px solid var(--border); min-height: var(--touch);
+    }
+    #search-results .la { color: var(--muted); font-size: 12px; font-style: italic; }
+    #info {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; max-width: min(420px, 94vw); text-align: center;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.4);
+    }
+    #info .cs { font-weight: 700; font-size: 16px; }
+    #info .lat { color: var(--muted); font-size: 13px; font-style: italic; margin-top: 3px; }
+    #info .sys { color: var(--label); font-size: 11px; margin-top: 6px; text-transform: uppercase; }
+    #info .desc { font-size: 13px; color: var(--muted); margin-top: 8px; text-align: left; }
+    #info .actions { margin-top: 10px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    #loading {
+      position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px; background: #0b0f14;
+    }
+    #loading .spinner {
+      width: 48px; height: 48px; border: 4px solid #2a3544; border-top-color: #4da3ff;
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #load-pct { font-size: 15px; color: var(--muted); text-align: center; padding: 0 20px; }
+    #credit { font-size: 11px; color: var(--label); margin-top: 10px; }
+    .label-3d {
+      position: fixed; pointer-events: none; z-index: 15;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 12px; transform: translate(-50%, -130%); white-space: nowrap;
+    }
+    .label-3d .cs { font-weight: 700; font-size: 14px; }
+    .label-3d .la { color: var(--muted); font-size: 12px; font-style: italic; }
+    .color-dot {
+      width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; padding: 0;
+    }
+    .color-dot.selected { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+    #toast {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 35;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 16px; font-size: 14px; display: none; max-width: 80vw;
+    }
+    #ui-hide { width: 100%; margin-top: 8px; min-height: 48px; border-style: dashed; }
+    #info { max-height: 46vh; overflow-y: auto; touch-action: pan-y; width: max-content; }
+    #info .parts { margin-top: 10px; text-align: left; border-top: 1px solid var(--border); }
+    #info .parts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    #info .parts b { font-weight: 600; }
+    #info .parts i { color: var(--accent); text-align: right; }
+    .mini-label {
+      position: fixed; pointer-events: none; z-index: 14; transform: translate(-50%, -50%);
+      background: rgba(12,16,24,0.85); border: 2px solid; border-radius: 8px;
+      padding: 1px 6px; font-size: 11px; white-space: nowrap;
+    }
+    #measure-line {
+      position: fixed; z-index: 12; pointer-events: none; border-top: 2px dashed #4da3ff;
+      transform-origin: 0 0; display: none;
+    }
+    #measure-label {
+      position: fixed; z-index: 13; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 700; display: none;
+    }
+    #info .names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #info .names > div { border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+    #info .names small { display: block; color: var(--label); font-size: 11px; margin-bottom: 3px; }
+    #info .parts div { display: grid; grid-template-columns: 1fr 1fr; }
+    #info .parts i { text-align: left; }
+    #hud { display: none; }
+    #study { position: fixed; right: 10px; top: 12px; z-index: 25; display: flex; flex-direction: column; gap: 8px; }
+    #study button { background: var(--panel); }
+    #study select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; min-height: 48px; padding: 0 8px; max-width: 170px; }
+    #study button, #study select { font-size: 13px; }
+    #parts-list { position: fixed; inset: 10px; z-index: 36; overflow-y: auto; touch-action: pan-y; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; }
+    #parts-list[hidden] { display: none; }
+    #parts-list button { display: block; width: 100%; text-align: left; margin-top: 6px; }
+    #parts-list i { display: block; color: var(--muted); font-weight: 400; }
+    #study { max-height: calc(100vh - 24px); overflow-y: auto; touch-action: pan-y; }
+    #study.closed > :not(:first-child) { display: none; }
+    #parts-list input { width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--btn); color: var(--text); }
+    #parts-list button[hidden] { display: none; }
+    #parts-list button.card { min-height: 180px; text-align: center; font-size: 20px; }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div id="load-pct">Startuji 3D…</div>
+    <div id="load-bar-wrap" style="width:min(280px,70vw);height:8px;background:#2a3544;border-radius:4px;overflow:hidden;margin-top:4px">
+      <div id="load-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#4da3ff,#3dd68c);border-radius:4px;transition:width .15s"></div>
+    </div>
+    <div id="load-step" style="font-size:12px;color:#6a7a8c;margin-top:6px">Připravuji…</div>
+  </div>
+  <button id="menu-toggle" type="button">☰</button>
+  <div id="hud">start…</div>
+  <div id="ui">
+    <h1>3D Anatomie</h1>
+    <div class="sub">Hledání · izolace · kreslení · měření</div>
+
+    <div class="section">
+      <div class="section-label">Hledání</div>
+      <div class="section-body">
+        <input id="search" type="search" placeholder="např. srdce, femur…" autocomplete="off" />
+        <div id="search-results"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Systémy <span>▼</span></div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button data-system="skin">Kůže</button>
+          <button class="active" data-system="muscles">Svaly</button>
+          <button class="active" data-system="skeleton">Kostra</button>
+          <button class="active" data-system="organs">Orgány</button>
+          <button class="active" data-system="vessels">Cévy</button>
+          <button class="active" data-system="nerves">Nervy</button>
+        </div>
+        <div class="slider-row"><label>Kůže α</label><input type="range" data-opacity="skin" min="0" max="100" value="100" /></div>
+        <div class="slider-row"><label>Svaly α</label><input type="range" data-opacity="muscles" min="0" max="100" value="100" /></div>
+        <div class="slider-row"><label>Kostra α</label><input type="range" data-opacity="skeleton" min="0" max="100" value="100" /></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Barvy a popisky</div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button data-color-mode="vivid" class="active-blue">Pestré</button>
+          <button data-color-mode="atlas">Atlas</button>
+          <button data-color-mode="system">Systémy</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button data-label-mode="off" class="active-blue">Bez popisků</button>
+          <button data-label-mode="cs">Česky</button>
+          <button data-label-mode="la">Latinsky</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Rozložení</div>
+      <div class="section-body">
+        <div class="slider-row"><label>Rozložit</label><input type="range" id="explode" min="0" max="100" value="0" /></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Pohledy</div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button data-view="full">Celé</button>
+          <button data-view="head">Hlava</button>
+          <button data-view="chest">Hrudník</button>
+          <button data-view="abdomen">Břicho</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="btn-autorotate">Auto-rotace</button>
+          <button id="btn-theme">Světlý</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Kreslení</div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button id="btn-draw">Kreslit</button>
+          <button id="btn-erase">Guma</button>
+          <button id="btn-clear-draw">Smazat</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px;align-items:center">
+          <button class="color-dot selected" data-color="#ff4757" style="background:#ff4757"></button>
+          <button class="color-dot" data-color="#2ed573" style="background:#2ed573"></button>
+          <button class="color-dot" data-color="#1e90ff" style="background:#1e90ff"></button>
+          <button class="color-dot" data-color="#ffa502" style="background:#ffa502"></button>
+          <button class="color-dot" data-color="#ffffff" style="background:#ffffff"></button>
+        </div>
+        <div class="slider-row"><label>Tloušťka</label><input type="range" id="brush-size" min="1" max="24" value="5" /></div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="btn-save-draw">Uložit</button>
+          <button id="btn-load-draw">Načíst</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Nástroje</div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button id="btn-measure">Měření</button>
+          <button id="btn-screenshot">Screenshot</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Model</div>
+      <div class="section-body">
+        <div class="btn-row">
+          <button id="btn-male" class="active">Muž (GLB)</button>
+          <button id="btn-female">Žena (GLB)</button>
+          <button id="btn-simple">Jednoduchý</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="btn-reset">Reset pohledu</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="ui-hide" type="button">Skrýt menu</button>
+    <div id="credit">Three.js · open-anatomy-3d · BodyParts3D CC BY</div>
+  </div>
+
+  <div id="info">
+    <div class="cs">Načítám…</div>
+    <div class="lat">chvíli strpení</div>
+  </div>
+  <div id="toast"></div>
+  <div id="measure-line"></div>
+  <div id="measure-label"></div>
+  <div id="labels-layer"></div>
+  <div id="canvas-container"></div>
+  <canvas id="draw-canvas"></canvas>
+
+  <script type="module">
+  const hud = document.getElementById('hud');
+  const loadPct = document.getElementById('load-pct');
+  const loadingEl = document.getElementById('loading');
+  const infoEl = document.getElementById('info');
+  function setHud(t) { hud.textContent = t; }
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.style.display = 'block';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.style.display = 'none', 2500);
+  }
+
+  setHud('import Three.js…');
+  loadPct.textContent = 'Stahuji Three.js…';
+
+  // esm.sh přepisuje vnitřní importy "three" → plná URL (Koder nemá importmap)
+  let THREE, OrbitControls, GLTFLoader, MeshoptDecoder;
+  try {
+    THREE = await import('https://esm.sh/three@0.160.1');
+    setHud('Three OK · controls…');
+    ({ OrbitControls } = await import('https://esm.sh/three@0.160.1/examples/jsm/controls/OrbitControls.js'));
+    ({ GLTFLoader } = await import('https://esm.sh/three@0.160.1/examples/jsm/loaders/GLTFLoader.js'));
+    try {
+      ({ MeshoptDecoder } = await import('https://esm.sh/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js'));
+    } catch (e) {
+      console.warn('meshopt missing', e);
+    }
+  } catch (e1) {
+    setHud('esm.sh fail, zkouším jsdelivr+importmap…');
+    // fallback: inject importmap then retry
+    try {
+      if (!document.querySelector('script[type="importmap"]')) {
+        const im = document.createElement('script');
+        im.type = 'importmap';
+        im.textContent = JSON.stringify({
+          imports: {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
+          }
+        });
+        document.head.prepend(im);
+      }
+      THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');
+      ({ OrbitControls } = await import('https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js'));
+      ({ GLTFLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js'));
+      try {
+        ({ MeshoptDecoder } = await import('https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js'));
+      } catch (_) {}
+    } catch (e2) {
+      loadPct.innerHTML = 'Nepodařilo se načíst Three.js.<br>' + (e1.message||e1) + '<br>' + (e2.message||e2);
+      setHud('FAIL: ' + (e2.message||e1.message));
+      throw e2;
+    }
+  }
+
+  setHud('WebGL…');
+  loadPct.textContent = 'Startuji WebGL…';
+
+  const container = document.getElementById('canvas-container');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default' });
+  } catch (e) {
+    loadPct.innerHTML = 'WebGL nejde spustit.<br>' + e.message;
+    setHud('WebGL FAIL');
+    throw e;
+  }
+  renderer.setClearColor(0x1a2230, 1);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+  setHud('WebGL OK ' + window.innerWidth + 'x' + window.innerHeight);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a2230);
+
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 200);
+  camera.position.set(1.2, 1.5, 3.2);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 1.0, 0);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 0.5;
+  controls.maxDistance = 30;
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  controls.update();
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.8));
+  const d1 = new THREE.DirectionalLight(0xffffff, 1.4);
+  d1.position.set(3, 6, 4); scene.add(d1);
+  const d2 = new THREE.DirectionalLight(0x88aaff, 0.6);
+  d2.position.set(-4, 2, -2); scene.add(d2);
+
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(6, 48),
+    new THREE.MeshStandardMaterial({ color: 0x243040, roughness: 1, metalness: 0 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  // ===== data =====
+const NAMES = {
+    // kůže
+    skin: { cs: 'Kůže', la: 'Cutis', desc: 'Pokožka a škára – ochranný obal těla.' },
+
+    // kostra
+    skull: { cs: 'Lebka (čelní, temenní, týlní, spánková, klínová…)', la: 'Cranium (os frontale, parietale, occipitale, temporale, sphenoidale…)', desc: 'Chrání mozek. Skládá se z neurokrania a splanchnokrania.' },
+    mandible: { cs: 'Dolní čelist', la: 'Mandibula', desc: 'Jediná pohyblivá kost lebky, nese dolní zuby.' },
+    teeth: { cs: 'Zuby a dásně', la: 'Dentes et gingivae', desc: 'Chrup a okolní měkké tkáně.' },
+    spine_cervical: { cs: 'Krční páteř (C1–C7)', la: 'Vertebrae cervicales', desc: '7 krčních obratlů včetně atlasu a axisu.' },
+    spine_thoracic: { cs: 'Hrudní páteř (Th1–Th12)', la: 'Vertebrae thoracicae', desc: '12 hrudních obratlů s napojením žeber.' },
+    spine_lumbar: { cs: 'Bederní páteř (L1–L5)', la: 'Vertebrae lumbales', desc: '5 bederních obratlů, nese váhu trupu.' },
+    sternum: { cs: 'Hrudní kost (rukojeť, tělo, mečovitý výběžek)', la: 'Sternum (manubrium, corpus, processus xiphoideus)', desc: 'Plochá kost uprostřed hrudníku.' },
+    ribs_l: { cs: 'Žebra levá (1.–12.)', la: 'Costae sinistrae', desc: 'Levá polovina hrudního koše.' },
+    ribs_r: { cs: 'Žebra pravá (1.–12.)', la: 'Costae dextrae', desc: 'Pravá polovina hrudního koše.' },
+    clavicle_l: { cs: 'Klíční kost levá', la: 'Clavicula sinistra', desc: 'Spojuje sternum s lopatkou.' },
+    clavicle_r: { cs: 'Klíční kost pravá', la: 'Clavicula dextra', desc: 'Spojuje sternum s lopatkou.' },
+    scapula_l: { cs: 'Lopatka levá', la: 'Scapula sinistra', desc: 'Trojúhelníková kost ramenního pletence.' },
+    scapula_r: { cs: 'Lopatka pravá', la: 'Scapula dextra', desc: 'Trojúhelníková kost ramenního pletence.' },
+    humerus_l: { cs: 'Pažní kost levá', la: 'Humerus sinister', desc: 'Dlouhá kost paže mezi ramenem a loktem.' },
+    humerus_r: { cs: 'Pažní kost pravá', la: 'Humerus dexter', desc: 'Dlouhá kost paže mezi ramenem a loktem.' },
+    forearm_l: { cs: 'Kosti předloktí levého – vřetenní a loketní', la: 'Radius et Ulna sinistri', desc: 'Radius (vřetenní) a ulna (loketní) kost.' },
+    forearm_r: { cs: 'Kosti předloktí pravého – vřetenní a loketní', la: 'Radius et Ulna dextri', desc: 'Radius (vřetenní) a ulna (loketní) kost.' },
+    hand_l: { cs: 'Kosti ruky levé (zápěstí, záprstí, články)', la: 'Ossa manus sinistrae (carpi, metacarpi, phalanges)', desc: 'Zápěstní, záprstní kosti a články prstů.' },
+    hand_r: { cs: 'Kosti ruky pravé (zápěstí, záprstí, články)', la: 'Ossa manus dextrae (carpi, metacarpi, phalanges)', desc: 'Zápěstní, záprstní kosti a články prstů.' },
+    pelvis: { cs: 'Pánev a křížová kost', la: 'Pelvis et Os sacrum (os ilium, ischii, pubis)', desc: 'Pánevní prstenec a sakrum.' },
+    femur_l: { cs: 'Stehenní kost levá', la: 'Femur sinistrum', desc: 'Nejdelší a nejsilnější kost těla.' },
+    femur_r: { cs: 'Stehenní kost pravá', la: 'Femur dextrum', desc: 'Nejdelší a nejsilnější kost těla.' },
+    patella_l: { cs: 'Čéška levá', la: 'Patella sinistra', desc: 'Sezamská kost v úponu čtyřhlavého svalu.' },
+    patella_r: { cs: 'Čéška pravá', la: 'Patella dextra', desc: 'Sezamská kost v úponu čtyřhlavého svalu.' },
+    lower_leg_l: { cs: 'Bérec levý – holenní a lýtková kost', la: 'Tibia et Fibula sinistrae', desc: 'Tibia (holenní) a fibula (lýtková).' },
+    lower_leg_r: { cs: 'Bérec pravý – holenní a lýtková kost', la: 'Tibia et Fibula dextrae', desc: 'Tibia (holenní) a fibula (lýtková).' },
+    foot_l: { cs: 'Kosti nohy levé (zánártí, nárt, články)', la: 'Ossa pedis sinistri (tarsi, metatarsi, phalanges)', desc: 'Zánártní, nártní kosti a články prstů.' },
+    foot_r: { cs: 'Kosti nohy pravé (zánártí, nárt, články)', la: 'Ossa pedis dextri (tarsi, metatarsi, phalanges)', desc: 'Zánártní, nártní kosti a články prstů.' },
+
+    ribs: { cs: 'Žebra', la: 'Costae', desc: '12 párů žeber tvoří hrudní koš.' },
+    spine: { cs: 'Páteř', la: 'Columna vertebralis', desc: 'Osa těla, chrání míchu.' },
+    back_muscles: { cs: 'Zádové svaly', la: 'Musculi dorsi', desc: 'Extenze a stabilizace páteře.' },
+
+    // klouby
+    shoulder_l: { cs: 'Ramenní kloub levý', la: 'Articulatio humeri sinistra', desc: 'Kulovitý kloub – největší rozsah pohybu.' },
+    shoulder_r: { cs: 'Ramenní kloub pravý', la: 'Articulatio humeri dextra', desc: 'Kulovitý kloub – největší rozsah pohybu.' },
+    elbow_l: { cs: 'Loketní kloub levý', la: 'Articulatio cubiti sinistra', desc: 'Kloub mezi humerem, radiem a ulnou.' },
+    elbow_r: { cs: 'Loketní kloub pravý', la: 'Articulatio cubiti dextra', desc: 'Kloub mezi humerem, radiem a ulnou.' },
+    wrist_l: { cs: 'Zápěstní kloub levý', la: 'Articulatio radiocarpalis sinistra', desc: 'Spojení předloktí a zápěstních kostí.' },
+    wrist_r: { cs: 'Zápěstní kloub pravý', la: 'Articulatio radiocarpalis dextra', desc: 'Spojení předloktí a zápěstních kostí.' },
+    hip_l: { cs: 'Kyčelní kloub levý', la: 'Articulatio coxae sinistra', desc: 'Kulovitý kloub stehenní kosti a pánve.' },
+    hip_r: { cs: 'Kyčelní kloub pravý', la: 'Articulatio coxae dextra', desc: 'Kulovitý kloub stehenní kosti a pánve.' },
+    knee_l: { cs: 'Kolenní kloub levý', la: 'Articulatio genus sinistra', desc: 'Nejsložitější kloub těla.' },
+    knee_r: { cs: 'Kolenní kloub pravý', la: 'Articulatio genus dextra', desc: 'Nejsložitější kloub těla.' },
+    ankle_l: { cs: 'Hlezenní kloub levý', la: 'Articulatio talocruralis sinistra', desc: 'Spojení bérce a talu.' },
+    ankle_r: { cs: 'Hlezenní kloub pravý', la: 'Articulatio talocruralis dextra', desc: 'Spojení bérce a talu.' },
+
+    // svaly
+    abdominal_muscles: { cs: 'Břišní svaly (přímý, šikmé, příčný)', la: 'Musculi abdominis (rectus, obliquus, transversus)', desc: 'Flexe trupu, břišní lis.' },
+    back_muscles_l: { cs: 'Zádové svaly levé (široký, vzpřimovač…)', la: 'Musculi dorsi sinistri (latissimus dorsi, erector spinae…)', desc: 'Extenze a stabilizace páteře.' },
+    back_muscles_r: { cs: 'Zádové svaly pravé (široký, vzpřimovač…)', la: 'Musculi dorsi dextri (latissimus dorsi, erector spinae…)', desc: 'Extenze a stabilizace páteře.' },
+    trapezius_l: { cs: 'Lichoběžníkový sval levý', la: 'Musculus trapezius sinister', desc: 'Pohyby lopatky a hlavy.' },
+    trapezius_r: { cs: 'Lichoběžníkový sval pravý', la: 'Musculus trapezius dexter', desc: 'Pohyby lopatky a hlavy.' },
+    chest_muscles_l: { cs: 'Prsní svaly levé (velký a malý)', la: 'Musculi pectorales major et minor sinistri', desc: 'Addukce a vnitřní rotace paže.' },
+    chest_muscles_r: { cs: 'Prsní svaly pravé (velký a malý)', la: 'Musculi pectorales major et minor dextri', desc: 'Addukce a vnitřní rotace paže.' },
+    deltoid_l: { cs: 'Deltový sval levý', la: 'Musculus deltoideus sinister', desc: 'Hlavní abduktor paže.' },
+    deltoid_r: { cs: 'Deltový sval pravý', la: 'Musculus deltoideus dexter', desc: 'Hlavní abduktor paže.' },
+    rotator_cuff_l: { cs: 'Rotátorová manžeta levá', la: 'Musculi supraspinatus, infraspinatus, teres minor et subscapularis sinistri', desc: 'Stabilizace ramenního kloubu.' },
+    rotator_cuff_r: { cs: 'Rotátorová manžeta pravá', la: 'Musculi supraspinatus, infraspinatus, teres minor et subscapularis dextri', desc: 'Stabilizace ramenního kloubu.' },
+    shoulder_muscles_l: { cs: 'Svaly ramenního pletence levé', la: 'Musculi cinguli membri superioris sinistri', desc: 'Svaly kolem lopatky a ramene.' },
+    shoulder_muscles_r: { cs: 'Svaly ramenního pletence pravé', la: 'Musculi cinguli membri superioris dextri', desc: 'Svaly kolem lopatky a ramene.' },
+    upper_arm_muscles_l: { cs: 'Svaly paže levé – biceps, brachialis, triceps', la: 'Musculi brachii sinistri (biceps brachii, brachialis, triceps brachii)', desc: 'Flexe a extenze lokte.' },
+    upper_arm_muscles_r: { cs: 'Svaly paže pravé – biceps, brachialis, triceps', la: 'Musculi brachii dextri (biceps, brachialis, triceps)', desc: 'Flexe a extenze lokte.' },
+    forearm_muscles_l: { cs: 'Svaly předloktí levého (flexory a extensory)', la: 'Musculi antebrachii sinistri', desc: 'Pohyby zápěstí a prstů.' },
+    forearm_muscles_r: { cs: 'Svaly předloktí pravého (flexory a extensory)', la: 'Musculi antebrachii dextri', desc: 'Pohyby zápěstí a prstů.' },
+    hand_muscles_l: { cs: 'Svaly ruky levé', la: 'Musculi manus sinistrae', desc: 'Jemná motorika prstů.' },
+    hand_muscles_r: { cs: 'Svaly ruky pravé', la: 'Musculi manus dextrae', desc: 'Jemná motorika prstů.' },
+    neck_muscles_l: { cs: 'Krční svaly levé (včetně zdvihače hlavy)', la: 'Musculi colli sinistri (m. sternocleidomastoideus…)', desc: 'Pohyby hlavy a krku.' },
+    neck_muscles_r: { cs: 'Krční svaly pravé (včetně zdvihače hlavy)', la: 'Musculi colli dextri (m. sternocleidomastoideus…)', desc: 'Pohyby hlavy a krku.' },
+    intercostals_l: { cs: 'Mezižeberní svaly levé', la: 'Musculi intercostales sinistri', desc: 'Pomocné dýchací svaly.' },
+    intercostals_r: { cs: 'Mezižeberní svaly pravé', la: 'Musculi intercostales dextri', desc: 'Pomocné dýchací svaly.' },
+    diaphragm: { cs: 'Bránice', la: 'Diaphragma', desc: 'Hlavní dýchací sval – odděluje hrudník a břicho.' },
+    gluteal_l: { cs: 'Hýžďové svaly levé (velký, střední, malý)', la: 'Musculi glutei sinistri (maximus, medius, minimus)', desc: 'Extenze a abdukce kyčle.' },
+    gluteal_r: { cs: 'Hýžďové svaly pravé (velký, střední, malý)', la: 'Musculi glutei dextri (maximus, medius, minimus)', desc: 'Extenze a abdukce kyčle.' },
+    iliopsoas_l: { cs: 'Bedrokyčelní sval levý', la: 'Musculus iliopsoas sinister', desc: 'Hlavní flexor kyčelního kloubu.' },
+    iliopsoas_r: { cs: 'Bedrokyčelní sval pravý', la: 'Musculus iliopsoas dexter', desc: 'Hlavní flexor kyčelního kloubu.' },
+    quadriceps_l: { cs: 'Čtyřhlavý sval stehenní levý', la: 'Musculus quadriceps femoris sinister', desc: 'Extenze kolene (rectus femoris, vasti).' },
+    quadriceps_r: { cs: 'Čtyřhlavý sval stehenní pravý', la: 'Musculus quadriceps femoris dexter', desc: 'Extenze kolene.' },
+    hamstrings_l: { cs: 'Hamstringy levé (zadní stehenní svaly)', la: 'Musculi ischiocrurales sinistri (biceps femoris, semitendinosus, semimembranosus)', desc: 'Flexe kolene, extenze kyčle.' },
+    hamstrings_r: { cs: 'Hamstringy pravé (zadní stehenní svaly)', la: 'Musculi ischiocrurales dextri', desc: 'Flexe kolene, extenze kyčle.' },
+    adductors_l: { cs: 'Adduktory stehna levé', la: 'Musculi adductores sinistri', desc: 'Přitažení stehna ke střední čáře.' },
+    adductors_r: { cs: 'Adduktory stehna pravé', la: 'Musculi adductores dextri', desc: 'Přitažení stehna ke střední čáře.' },
+    calf_l: { cs: 'Lýtkové svaly levé (trojhlavý)', la: 'Musculi surae sinistri (gastrocnemius, soleus)', desc: 'Plantární flexe nohy.' },
+    calf_r: { cs: 'Lýtkové svaly pravé (trojhlavý)', la: 'Musculi surae dextri (gastrocnemius, soleus)', desc: 'Plantární flexe nohy.' },
+    shin_muscles_l: { cs: 'Přední svaly bérce levé', la: 'Musculi cruris anteriores sinistri (tibialis anterior…)', desc: 'Dorzální flexe nohy.' },
+    shin_muscles_r: { cs: 'Přední svaly bérce pravé', la: 'Musculi cruris anteriores dextri', desc: 'Dorzální flexe nohy.' },
+    foot_muscles_l: { cs: 'Svaly nohy levé', la: 'Musculi pedis sinistri', desc: 'Krátké svaly plosky a hřbetu.' },
+    foot_muscles_r: { cs: 'Svaly nohy pravé', la: 'Musculi pedis dextri', desc: 'Krátké svaly plosky a hřbetu.' },
+    pelvic_floor: { cs: 'Pánevní dno', la: 'Diaphragma pelvis', desc: 'Svalová podpora pánevních orgánů.' },
+
+    // orgány
+    brain: { cs: 'Mozek (koncový mozek)', la: 'Encephalon / Cerebrum', desc: 'Centrum nervové soustavy – myšlení, smysly, řízení.' },
+    cerebellum: { cs: 'Mozeček', la: 'Cerebellum', desc: 'Koordinace pohybu a rovnováhy.' },
+    brainstem: { cs: 'Mozkový kmen', la: 'Truncus encephali', desc: 'Životní funkce – dýchání, tep, vědomí.' },
+    pituitary: { cs: 'Podvěsek mozkový (hypofýza)', la: 'Hypophysis / Glandula pituitaria', desc: 'Řídící endokrinní žláza.' },
+    eye_l: { cs: 'Levé oko', la: 'Oculus sinister', desc: 'Zrakový orgán.' },
+    eye_r: { cs: 'Pravé oko', la: 'Oculus dexter', desc: 'Zrakový orgán.' },
+    tongue: { cs: 'Jazyk', la: 'Lingua', desc: 'Chuť, řeč, polykání.' },
+    salivary_glands: { cs: 'Slinné žlázy (příušní, podčelistní, podjazykové)', la: 'Glandulae salivariae (parotis, submandibularis, sublingualis)', desc: 'Produkce slin.' },
+    pharynx: { cs: 'Hltan', la: 'Pharynx', desc: 'Společná cesta vzduchu a potravy.' },
+    larynx: { cs: 'Hrtan', la: 'Larynx', desc: 'Tvorba hlasu, ochrana dýchacích cest.' },
+    trachea: { cs: 'Průdušnice', la: 'Trachea', desc: 'Vzduchová trubice do plic.' },
+    bronchi: { cs: 'Průdušky', la: 'Bronchi', desc: 'Větvení dýchacích cest v plicích.' },
+    lung_l: { cs: 'Levá plíce (2 laloky)', la: 'Pulmo sinister', desc: 'Výměna plynů – horní a dolní lalok.' },
+    lung_r: { cs: 'Pravá plíce (3 laloky)', la: 'Pulmo dexter', desc: 'Výměna plynů – horní, střední a dolní lalok.' },
+    heart: { cs: 'Srdce', la: 'Cor', desc: 'Centrální pumpa krevního oběhu – 4 dutiny.' },
+    thymus: { cs: 'Brzlík', la: 'Thymus', desc: 'Dozrávání T-lymfocytů (imunita).' },
+    esophagus: { cs: 'Jícen', la: 'Oesophagus', desc: 'Trubice pro polykání potravy.' },
+    stomach: { cs: 'Žaludek', la: 'Gaster / Ventriculus', desc: 'Mechanické a chemické trávení.' },
+    small_intestine: { cs: 'Tenké střevo (dvanáctník, lačník, kyčelník)', la: 'Intestinum tenue (duodenum, jejunum, ileum)', desc: 'Hlavní místo vstřebávání živin.' },
+    colon: { cs: 'Tlusté střevo', la: 'Colon / Intestinum crassum', desc: 'Vstřebávání vody, formování stolice.' },
+    appendix: { cs: 'Apendix (červovitý výběžek)', la: 'Appendix vermiformis', desc: 'Výběžek slepého střeva.' },
+    liver: { cs: 'Játra', la: 'Hepar', desc: 'Metabolismus, detoxikace, tvorba žluči.' },
+    gallbladder: { cs: 'Žlučník a žlučovody', la: 'Vesica biliaris / fellea', desc: 'Skladování a odvod žluči.' },
+    pancreas: { cs: 'Slinivka břišní', la: 'Pancreas', desc: 'Trávicí enzymy a hormony (inzulin, glukagon).' },
+    spleen: { cs: 'Slezina', la: 'Lien / Splen', desc: 'Filtrace krve, imunita.' },
+    kidney_l: { cs: 'Levá ledvina', la: 'Ren sinister', desc: 'Filtrace krve, tvorba moči.' },
+    kidney_r: { cs: 'Pravá ledvina', la: 'Ren dexter', desc: 'Filtrace krve, tvorba moči.' },
+    adrenal_l: { cs: 'Levá nadledvina', la: 'Glandula suprarenalis sinistra', desc: 'Kortizol, aldosteron, adrenalin.' },
+    adrenal_r: { cs: 'Pravá nadledvina', la: 'Glandula suprarenalis dextra', desc: 'Kortizol, aldosteron, adrenalin.' },
+    ureter_l: { cs: 'Levý močovod', la: 'Ureter sinister', desc: 'Odvod moči z ledviny do měchýře.' },
+    ureter_r: { cs: 'Pravý močovod', la: 'Ureter dexter', desc: 'Odvod moči z ledviny do měchýře.' },
+    bladder: { cs: 'Močový měchýř', la: 'Vesica urinaria', desc: 'Skladování moči.' },
+    prostate: { cs: 'Prostata (předstojná žláza)', la: 'Prostata', desc: 'Mužská pohlavní žláza.' },
+    reproductive: { cs: 'Mužské pohlavní orgány', la: 'Organa genitalia masculina', desc: 'Varlata a vývodné cesty.' },
+    uterus: { cs: 'Děloha', la: 'Uterus', desc: 'Orgán těhotenství.' },
+    ovary_l: { cs: 'Levý vaječník', la: 'Ovarium sinistrum', desc: 'Produkce vajíček a hormonů.' },
+    ovary_r: { cs: 'Pravý vaječník', la: 'Ovarium dextrum', desc: 'Produkce vajíček a hormonů.' },
+    fallopian_tubes: { cs: 'Vejcovody', la: 'Tubae uterinae', desc: 'Transport vajíčka do dělohy.' },
+    vagina: { cs: 'Pochva', la: 'Vagina', desc: 'Porodní a pohlavní cesta.' },
+    breast_l: { cs: 'Levé prso (mléčná žláza)', la: 'Mamma sinistra', desc: 'Mléčná žláza.' },
+    breast_r: { cs: 'Pravé prso (mléčná žláza)', la: 'Mamma dextra', desc: 'Mléčná žláza.' },
+
+    // cévy
+    aorta: { cs: 'Aorta (srdečnice)', la: 'Aorta', desc: 'Hlavní tepna těla.' },
+    vena_cava_superior: { cs: 'Horní dutá žíla', la: 'Vena cava superior', desc: 'Návrat krve z horní poloviny těla.' },
+    vena_cava_inferior: { cs: 'Dolní dutá žíla', la: 'Vena cava inferior', desc: 'Návrat krve z dolní poloviny těla.' },
+    coronary_arteries: { cs: 'Věnčité (koronární) tepny', la: 'Arteriae coronariae', desc: 'Zásobení srdeční svaloviny.' },
+    pulmonary_vessels: { cs: 'Plicní cévy', la: 'Vasa pulmonalia', desc: 'Okruh mezi srdcem a plícemi.' },
+    carotid_l: { cs: 'Levá společná krkavice', la: 'Arteria carotis communis sinistra', desc: 'Hlavní tepna pro mozek a hlavu.' },
+    carotid_r: { cs: 'Pravá společná krkavice', la: 'Arteria carotis communis dextra', desc: 'Hlavní tepna pro mozek a hlavu.' },
+    arteries_head: { cs: 'Tepny hlavy a krku', la: 'Arteriae capitis et colli', desc: 'Tepenné zásobení hlavy.' },
+    arteries_thorax: { cs: 'Tepny hrudníku', la: 'Arteriae thoracis', desc: 'Tepny hrudní dutiny.' },
+    arteries_abdomen: { cs: 'Tepny břicha', la: 'Arteriae abdominis', desc: 'Tepny břišních orgánů.' },
+    arteries_pelvis: { cs: 'Tepny pánve', la: 'Arteriae pelvis', desc: 'Tepny pánevní oblasti.' },
+    arteries_arm_l: { cs: 'Tepny levé paže', la: 'Arteriae membri superioris sinistri', desc: 'Zásobení levé horní končetiny.' },
+    arteries_arm_r: { cs: 'Tepny pravé paže', la: 'Arteriae membri superioris dextri', desc: 'Zásobení pravé horní končetiny.' },
+    arteries_leg_l: { cs: 'Tepny levé nohy', la: 'Arteriae membri inferioris sinistri', desc: 'Zásobení levé dolní končetiny.' },
+    arteries_leg_r: { cs: 'Tepny pravé nohy', la: 'Arteriae membri inferioris dextri', desc: 'Zásobení pravé dolní končetiny.' },
+    veins_thorax: { cs: 'Žíly hrudníku', la: 'Venae thoracis', desc: 'Žilní návrat z hrudníku.' },
+    veins_abdomen: { cs: 'Žíly břicha', la: 'Venae abdominis', desc: 'Žilní návrat z břicha.' },
+    veins_pelvis: { cs: 'Žíly pánve', la: 'Venae pelvis', desc: 'Žilní návrat z pánve.' },
+    veins_arm_l: { cs: 'Žíly levé paže', la: 'Venae membri superioris sinistri', desc: 'Žíly levé horní končetiny.' },
+    veins_arm_r: { cs: 'Žíly pravé paže', la: 'Venae membri superioris dextri', desc: 'Žíly pravé horní končetiny.' },
+    veins_leg_l: { cs: 'Žíly levé nohy', la: 'Venae membri inferioris sinistri', desc: 'Žíly levé dolní končetiny.' },
+    veins_leg_r: { cs: 'Žíly pravé nohy', la: 'Venae membri inferioris dextri', desc: 'Žíly pravé dolní končetiny.' },
+
+    // nervy
+    spinal_cord: { cs: 'Mícha', la: 'Medulla spinalis', desc: 'Vedení vzruchů mezi mozkem a tělem.' },
+    cranial_nerves: { cs: 'Hlavové nervy', la: 'Nervi craniales', desc: '12 párů hlavových nervů.' }
+  };
+
+  const SYSTEM_LABELS = {skin:'Kůže',muscles:'Svaly',skeleton:'Kostra',organs:'Orgány',vessels:'Cévy',nerves:'Nervy'};
+  const SYSTEM_COLORS = {skin:0xf0c8a8,muscles:0xd94a4a,skeleton:0xf0e6d0,organs:0xc45c3a,vessels:0xd63031,nerves:0xf9ca24};
+
+const DETAILS = {"skin":[["Pokožka","Epidermis"],["Škára","Dermis"],["Podkožní vazivo","Tela subcutanea"],["Vlasy","Capilli"],["Nehet","Unguis"],["Potní žláza","Glandula sudorifera"],["Mazová žláza","Glandula sebacea"]],"skull":[["Čelní kost","Os frontale"],["Temenní kost","Os parietale"],["Týlní kost","Os occipitale"],["Spánková kost","Os temporale"],["Klínová kost","Os sphenoidale"],["Čichová kost","Os ethmoidale"],["Horní čelist","Maxilla"],["Lícní kost","Os zygomaticum"],["Nosní kost","Os nasale"],["Slzná kost","Os lacrimale"],["Patrová kost","Os palatinum"],["Radličná kost","Vomer"],["Dolní skořepa nosní","Concha nasalis inferior"],["Očnice","Orbita"],["Velký týlní otvor","Foramen magnum"],["Věncový šev","Sutura coronalis"],["Šípový šev","Sutura sagittalis"],["Lambdový šev","Sutura lambdoidea"]],"mandible":[["Tělo dolní čelisti","Corpus mandibulae"],["Rameno dolní čelisti","Ramus mandibulae"],["Úhel dolní čelisti","Angulus mandibulae"],["Kloubní výběžek","Processus condylaris"],["Svalový výběžek","Processus coronoideus"],["Bradový výčnělek","Protuberantia mentalis"],["Bradový otvor","Foramen mentale"]],"teeth":[["Řezáky","Dentes incisivi"],["Špičáky","Dentes canini"],["Třenové zuby","Dentes premolares"],["Stoličky","Dentes molares"],["Korunka","Corona dentis"],["Krček","Cervix dentis"],["Kořen","Radix dentis"],["Sklovina","Enamelum"],["Zubovina","Dentinum"],["Zubní dřeň","Pulpa dentis"],["Dáseň","Gingiva"]],"spine_cervical":[["Nosič (C1)","Atlas"],["Čepovec (C2)","Axis"],["Zub čepovce","Dens axis"],["Vyčnívající obratel (C7)","Vertebra prominens"],["Tělo obratle","Corpus vertebrae"],["Oblouk obratle","Arcus vertebrae"],["Trnový výběžek","Processus spinosus"],["Příčný výběžek","Processus transversus"],["Meziobratlová ploténka","Discus intervertebralis"]],"spine_thoracic":[["Tělo obratle","Corpus vertebrae"],["Oblouk obratle","Arcus vertebrae"],["Obratlový otvor","Foramen vertebrale"],["Trnový výběžek","Processus spinosus"],["Příčný výběžek","Processus transversus"],["Horní kloubní výběžek","Processus articularis superior"],["Meziobratlová ploténka","Discus intervertebralis"]],"spine_lumbar":[["Tělo obratle","Corpus vertebrae"],["Trnový výběžek","Processus spinosus"],["Žeberní výběžek","Processus costiformis"],["Meziobratlová ploténka","Discus intervertebralis"],["Rosolovité jádro","Nucleus pulposus"],["Vazivový prstenec","Anulus fibrosus"]],"sternum":[["Rukojeť","Manubrium sterni"],["Tělo","Corpus sterni"],["Mečovitý výběžek","Processus xiphoideus"],["Úhel hrudní kosti","Angulus sterni"],["Hrdelní zářez","Incisura jugularis"]],"ribs":[["Pravá žebra (1.–7.)","Costae verae"],["Nepravá žebra (8.–12.)","Costae spuriae"],["Volná žebra (11.–12.)","Costae fluctuantes"],["Hlavice žebra","Caput costae"],["Krček žebra","Collum costae"],["Hrbolek žebra","Tuberculum costae"],["Žeberní chrupavka","Cartilago costalis"]],"clavicle":[["Hrudní konec","Extremitas sternalis"],["Nadpažkový konec","Extremitas acromialis"],["Tělo klíční kosti","Corpus claviculae"]],"scapula":[["Nadpažek","Acromion"],["Hřeben lopatky","Spina scapulae"],["Zobcovitý výběžek","Processus coracoideus"],["Kloubní jamka","Cavitas glenoidalis"],["Nadhřebenová jáma","Fossa supraspinata"],["Podhřebenová jáma","Fossa infraspinata"],["Dolní úhel","Angulus inferior"]],"humerus":[["Hlavice pažní kosti","Caput humeri"],["Anatomický krček","Collum anatomicum"],["Chirurgický krček","Collum chirurgicum"],["Velký hrbol","Tuberculum majus"],["Malý hrbol","Tuberculum minus"],["Deltová drsnatina","Tuberositas deltoidea"],["Kladka","Trochlea humeri"],["Hlavička","Capitulum humeri"],["Vnitřní nadkloubní hrbol","Epicondylus medialis"],["Zevní nadkloubní hrbol","Epicondylus lateralis"]],"forearm":[["Vřetenní kost","Radius"],["Loketní kost","Ulna"],["Hlavice vřetenní kosti","Caput radii"],["Okovec (loketní výběžek)","Olecranon"],["Korunový výběžek","Processus coronoideus"],["Bodcovitý výběžek vřetenní kosti","Processus styloideus radii"],["Bodcovitý výběžek loketní kosti","Processus styloideus ulnae"],["Mezikostní blána","Membrana interossea antebrachii"]],"hand":[["Loďkovitá kost","Os scaphoideum"],["Poloměsíčitá kost","Os lunatum"],["Trojhranná kost","Os triquetrum"],["Hrášková kost","Os pisiforme"],["Trapézová kost","Os trapezium"],["Trapézovitá kost","Os trapezoideum"],["Hlavatá kost","Os capitatum"],["Hákovitá kost","Os hamatum"],["Záprstní kosti","Ossa metacarpi"],["Články prstů","Phalanges"],["Palec","Pollex"],["Ukazovák","Index"]],"pelvis":[["Kyčelní kost","Os ilium"],["Sedací kost","Os ischii"],["Stydká kost","Os pubis"],["Křížová kost","Os sacrum"],["Kostrč","Os coccygis"],["Hřeben kyčelní kosti","Crista iliaca"],["Jamka kyčelního kloubu","Acetabulum"],["Stydká spona","Symphysis pubica"],["Sedací hrbol","Tuber ischiadicum"],["Ucpaný otvor","Foramen obturatum"]],"femur":[["Hlavice stehenní kosti","Caput femoris"],["Krček","Collum femoris"],["Velký chocholík","Trochanter major"],["Malý chocholík","Trochanter minor"],["Drsná čára","Linea aspera"],["Vnitřní kondyl","Condylus medialis"],["Zevní kondyl","Condylus lateralis"]],"patella":[["Základna čéšky","Basis patellae"],["Hrot čéšky","Apex patellae"],["Kloubní plocha","Facies articularis"]],"lower_leg":[["Holenní kost","Tibia"],["Lýtková kost","Fibula"],["Drsnatina holenní kosti","Tuberositas tibiae"],["Vnitřní kotník","Malleolus medialis"],["Zevní kotník","Malleolus lateralis"],["Hlavice lýtkové kosti","Caput fibulae"]],"foot":[["Hlezenní kost","Talus"],["Patní kost","Calcaneus"],["Loďkovitá kost","Os naviculare"],["Krychlová kost","Os cuboideum"],["Klínové kosti","Ossa cuneiformia"],["Nártní kosti","Ossa metatarsi"],["Články prstů","Phalanges"],["Palec nohy","Hallux"]],"shoulder":[["Kloubní pouzdro","Capsula articularis"],["Kloubní lem","Labrum glenoidale"],["Zobcopažní vaz","Ligamentum coracohumerale"]],"elbow":[["Kloub pažně-loketní","Articulatio humeroulnaris"],["Kloub pažně-vřetenní","Articulatio humeroradialis"],["Horní kloub vřetenně-loketní","Articulatio radioulnaris proximalis"],["Prstencový vaz","Ligamentum anulare radii"]],"wrist":[["Trojúhelníkovitá chrupavka","Discus articularis"],["Karpální tunel","Canalis carpi"],["Příčný vaz zápěstí","Retinaculum musculorum flexorum"]],"hip":[["Vaz hlavice stehenní kosti","Ligamentum capitis femoris"],["Kyčelně-stehenní vaz","Ligamentum iliofemorale"],["Kloubní lem","Labrum acetabuli"]],"knee":[["Přední zkřížený vaz","Ligamentum cruciatum anterius"],["Zadní zkřížený vaz","Ligamentum cruciatum posterius"],["Vnitřní meniskus","Meniscus medialis"],["Zevní meniskus","Meniscus lateralis"],["Vnitřní postranní vaz","Ligamentum collaterale tibiale"],["Zevní postranní vaz","Ligamentum collaterale fibulare"],["Vaz čéšky","Ligamentum patellae"]],"ankle":[["Deltový vaz","Ligamentum deltoideum"],["Přední vaz hlezenně-lýtkový","Ligamentum talofibulare anterius"],["Patní (Achillova) šlacha","Tendo calcaneus"]],"abdominal_muscles":[["Přímý sval břišní","Musculus rectus abdominis"],["Zevní šikmý sval břišní","Musculus obliquus externus abdominis"],["Vnitřní šikmý sval břišní","Musculus obliquus internus abdominis"],["Příčný sval břišní","Musculus transversus abdominis"],["Bílá čára","Linea alba"]],"back_muscles":[["Široký sval zádový","Musculus latissimus dorsi"],["Vzpřimovač páteře","Musculus erector spinae"],["Velký sval rombický","Musculus rhomboideus major"],["Malý sval rombický","Musculus rhomboideus minor"],["Zdvihač lopatky","Musculus levator scapulae"]],"trapezius":[["Sestupná část","Pars descendens"],["Příčná část","Pars transversa"],["Vzestupná část","Pars ascendens"]],"chest_muscles":[["Velký sval prsní","Musculus pectoralis major"],["Malý sval prsní","Musculus pectoralis minor"],["Přední sval pilovitý","Musculus serratus anterior"],["Podklíčkový sval","Musculus subclavius"]],"deltoid":[["Klíčková část","Pars clavicularis"],["Nadpažková část","Pars acromialis"],["Hřebenová část","Pars spinalis"]],"rotator_cuff":[["Nadhřebenový sval","Musculus supraspinatus"],["Podhřebenový sval","Musculus infraspinatus"],["Malý sval oblý","Musculus teres minor"],["Podlopatkový sval","Musculus subscapularis"]],"shoulder_muscles":[["Velký sval oblý","Musculus teres major"],["Deltový sval","Musculus deltoideus"],["Nadhřebenový sval","Musculus supraspinatus"],["Podhřebenový sval","Musculus infraspinatus"]],"upper_arm_muscles":[["Dvojhlavý sval pažní","Musculus biceps brachii"],["Hluboký sval pažní","Musculus brachialis"],["Zobcopažní sval","Musculus coracobrachialis"],["Trojhlavý sval pažní","Musculus triceps brachii"],["Loketní sval","Musculus anconeus"]],"forearm_muscles":[["Sval vřetenní","Musculus brachioradialis"],["Oblý sval přivracející","Musculus pronator teres"],["Vřetenní ohybač zápěstí","Musculus flexor carpi radialis"],["Loketní ohybač zápěstí","Musculus flexor carpi ulnaris"],["Dlouhý dlaňový sval","Musculus palmaris longus"],["Povrchový ohybač prstů","Musculus flexor digitorum superficialis"],["Natahovač prstů","Musculus extensor digitorum"],["Sval odvracející","Musculus supinator"]],"hand_muscles":[["Krátký odtahovač palce","Musculus abductor pollicis brevis"],["Protistavěč palce","Musculus opponens pollicis"],["Přitahovač palce","Musculus adductor pollicis"],["Červovité svaly","Musculi lumbricales"],["Mezikostní svaly","Musculi interossei"]],"neck_muscles":[["Zdvihač hlavy","Musculus sternocleidomastoideus"],["Kloněné svaly","Musculi scaleni"],["Široký sval krční","Platysma"],["Dvojbříškový sval","Musculus digastricus"],["Sval hrudně-jazylkový","Musculus sternohyoideus"]],"intercostals":[["Zevní mezižeberní svaly","Musculi intercostales externi"],["Vnitřní mezižeberní svaly","Musculi intercostales interni"],["Nejvnitřnější mezižeberní svaly","Musculi intercostales intimi"]],"diaphragm":[["Šlašitý střed","Centrum tendineum"],["Aortální otvor","Hiatus aorticus"],["Jícnový otvor","Hiatus oesophageus"],["Otvor duté žíly","Foramen venae cavae"]],"gluteal":[["Velký sval hýžďový","Musculus gluteus maximus"],["Střední sval hýžďový","Musculus gluteus medius"],["Malý sval hýžďový","Musculus gluteus minimus"],["Hruškovitý sval","Musculus piriformis"]],"iliopsoas":[["Velký sval bederní","Musculus psoas major"],["Sval kyčelní","Musculus iliacus"]],"quadriceps":[["Přímý sval stehenní","Musculus rectus femoris"],["Zevní hlava","Musculus vastus lateralis"],["Vnitřní hlava","Musculus vastus medialis"],["Prostřední hlava","Musculus vastus intermedius"],["Krejčovský sval","Musculus sartorius"]],"hamstrings":[["Dvojhlavý sval stehenní","Musculus biceps femoris"],["Pološlašitý sval","Musculus semitendinosus"],["Poloblanitý sval","Musculus semimembranosus"]],"adductors":[["Dlouhý přitahovač","Musculus adductor longus"],["Krátký přitahovač","Musculus adductor brevis"],["Velký přitahovač","Musculus adductor magnus"],["Štíhlý sval","Musculus gracilis"],["Hřebenový sval","Musculus pectineus"]],"calf":[["Dvojhlavý sval lýtkový","Musculus gastrocnemius"],["Šikmý sval lýtkový","Musculus soleus"],["Chodidlový sval","Musculus plantaris"],["Achillova šlacha","Tendo calcaneus"]],"shin_muscles":[["Přední sval holenní","Musculus tibialis anterior"],["Dlouhý natahovač prstů","Musculus extensor digitorum longus"],["Dlouhý natahovač palce","Musculus extensor hallucis longus"]],"foot_muscles":[["Krátký ohybač prstů","Musculus flexor digitorum brevis"],["Odtahovač palce","Musculus abductor hallucis"],["Čtyřhranný sval chodidlový","Musculus quadratus plantae"],["Chodidlová povázka","Aponeurosis plantaris"]],"pelvic_floor":[["Zdvihač řiti","Musculus levator ani"],["Kostrční sval","Musculus coccygeus"]],"brain":[["Čelní lalok","Lobus frontalis"],["Temenní lalok","Lobus parietalis"],["Spánkový lalok","Lobus temporalis"],["Týlní lalok","Lobus occipitalis"],["Ostrov","Insula"],["Kalózní těleso","Corpus callosum"],["Mozková kůra","Cortex cerebri"],["Hrbol mezimozku","Thalamus"],["Podhrbolí","Hypothalamus"],["Hipokampus","Hippocampus"],["Postranní komory","Ventriculi laterales"]],"cerebellum":[["Mozečkové polokoule","Hemispheria cerebelli"],["Červ mozečku","Vermis cerebelli"],["Kůra mozečku","Cortex cerebelli"]],"brainstem":[["Střední mozek","Mesencephalon"],["Varolův most","Pons"],["Prodloužená mícha","Medulla oblongata"],["Čtvrtá komora","Ventriculus quartus"]],"pituitary":[["Přední lalok","Adenohypophysis"],["Zadní lalok","Neurohypophysis"]],"eye":[["Rohovka","Cornea"],["Bělima","Sclera"],["Duhovka","Iris"],["Zornice","Pupilla"],["Čočka","Lens"],["Sítnice","Retina"],["Cévnatka","Choroidea"],["Sklivec","Corpus vitreum"],["Žlutá skvrna","Macula lutea"]],"tongue":[["Hrot jazyka","Apex linguae"],["Tělo jazyka","Corpus linguae"],["Kořen jazyka","Radix linguae"],["Jazykové bradavky","Papillae linguales"]],"salivary_glands":[["Příušní žláza","Glandula parotidea"],["Podčelistní žláza","Glandula submandibularis"],["Podjazyková žláza","Glandula sublingualis"]],"pharynx":[["Nosohltan","Nasopharynx"],["Ústní část hltanu","Oropharynx"],["Hrtanová část hltanu","Laryngopharynx"]],"larynx":[["Štítná chrupavka","Cartilago thyroidea"],["Prstencová chrupavka","Cartilago cricoidea"],["Hrtanová příklopka","Epiglottis"],["Hlasivkové chrupavky","Cartilagines arytenoideae"],["Hlasové vazy","Ligamenta vocalia"]],"trachea":[["Chrupavčité prstence","Cartilagines tracheales"],["Rozdvojení průdušnice","Bifurcatio tracheae"]],"bronchi":[["Pravá hlavní průduška","Bronchus principalis dexter"],["Levá hlavní průduška","Bronchus principalis sinister"],["Lalokové průdušky","Bronchi lobares"],["Průdušinky","Bronchioli"],["Plicní sklípky","Alveoli pulmonis"]],"lung_l":[["Horní lalok","Lobus superior"],["Dolní lalok","Lobus inferior"],["Šikmá štěrbina","Fissura obliqua"],["Plicní hrot","Apex pulmonis"],["Plicní brána","Hilum pulmonis"],["Poplicnice","Pleura visceralis"]],"lung_r":[["Horní lalok","Lobus superior"],["Střední lalok","Lobus medius"],["Dolní lalok","Lobus inferior"],["Vodorovná štěrbina","Fissura horizontalis"],["Šikmá štěrbina","Fissura obliqua"],["Plicní brána","Hilum pulmonis"]],"heart":[["Pravá předsíň","Atrium dextrum"],["Pravá komora","Ventriculus dexter"],["Levá předsíň","Atrium sinistrum"],["Levá komora","Ventriculus sinister"],["Trojcípá chlopeň","Valva tricuspidalis"],["Dvojcípá chlopeň","Valva mitralis"],["Aortální chlopeň","Valva aortae"],["Plicnicová chlopeň","Valva trunci pulmonalis"],["Mezikomorová přepážka","Septum interventriculare"],["Srdeční hrot","Apex cordis"],["Osrdečník","Pericardium"],["Srdeční sval","Myocardium"],["Sinusový uzel","Nodus sinuatrialis"]],"thymus":[["Pravý lalok","Lobus dexter"],["Levý lalok","Lobus sinister"]],"esophagus":[["Krční část","Pars cervicalis"],["Hrudní část","Pars thoracica"],["Břišní část","Pars abdominalis"]],"stomach":[["Česlo","Cardia"],["Klenba žaludku","Fundus gastricus"],["Tělo žaludku","Corpus gastricum"],["Vrátník","Pylorus"],["Malé zakřivení","Curvatura minor"],["Velké zakřivení","Curvatura major"],["Sliznice","Tunica mucosa"]],"small_intestine":[["Dvanáctník","Duodenum"],["Lačník","Jejunum"],["Kyčelník","Ileum"],["Okruží","Mesenterium"],["Střevní klky","Villi intestinales"]],"colon":[["Slepé střevo","Caecum"],["Vzestupný tračník","Colon ascendens"],["Příčný tračník","Colon transversum"],["Sestupný tračník","Colon descendens"],["Esovitá klička","Colon sigmoideum"],["Konečník","Rectum"],["Řitní kanál","Canalis analis"]],"liver":[["Pravý lalok","Lobus hepatis dexter"],["Levý lalok","Lobus hepatis sinister"],["Čtyřhranný lalok","Lobus quadratus"],["Ocasatý lalok","Lobus caudatus"],["Srpovitý vaz","Ligamentum falciforme"],["Vrátnicová žíla","Vena portae hepatis"]],"gallbladder":[["Dno žlučníku","Fundus vesicae biliaris"],["Vývod žlučníku","Ductus cysticus"],["Společný jaterní vývod","Ductus hepaticus communis"],["Žlučovod","Ductus choledochus"]],"pancreas":[["Hlava slinivky","Caput pancreatis"],["Tělo slinivky","Corpus pancreatis"],["Ocas slinivky","Cauda pancreatis"],["Vývod slinivky","Ductus pancreaticus"],["Langerhansovy ostrůvky","Insulae pancreaticae"]],"spleen":[["Brána sleziny","Hilum splenicum"],["Červená dřeň","Pulpa rubra"],["Bílá dřeň","Pulpa alba"]],"kidney":[["Kůra ledviny","Cortex renalis"],["Dřeň ledviny","Medulla renalis"],["Ledvinné pyramidy","Pyramides renales"],["Ledvinná pánvička","Pelvis renalis"],["Ledvinné kalichy","Calices renales"],["Nefron","Nephronum"]],"adrenal":[["Kůra nadledviny","Cortex glandulae suprarenalis"],["Dřeň nadledviny","Medulla glandulae suprarenalis"]],"bladder":[["Hrot měchýře","Apex vesicae"],["Dno měchýře","Fundus vesicae"],["Trojúhelník měchýře","Trigonum vesicae"],["Močová trubice","Urethra"]],"reproductive":[["Varle","Testis"],["Nadvarle","Epididymis"],["Chámovod","Ductus deferens"],["Semenné váčky","Vesiculae seminales"],["Pyj","Penis"],["Šourek","Scrotum"]],"uterus":[["Děložní dno","Fundus uteri"],["Děložní tělo","Corpus uteri"],["Děložní hrdlo","Cervix uteri"],["Děložní sliznice","Endometrium"],["Děložní svalovina","Myometrium"]],"breast":[["Mléčná žláza","Glandula mammaria"],["Mlékovody","Ductus lactiferi"],["Prsní bradavka","Papilla mammaria"],["Dvorec","Areola mammae"]],"aorta":[["Vzestupná aorta","Aorta ascendens"],["Oblouk aorty","Arcus aortae"],["Sestupná aorta","Aorta descendens"],["Hrudní aorta","Aorta thoracica"],["Břišní aorta","Aorta abdominalis"],["Hlavopažní kmen","Truncus brachiocephalicus"]],"vena_cava_superior":[["Pravá hlavopažní žíla","Vena brachiocephalica dextra"],["Levá hlavopažní žíla","Vena brachiocephalica sinistra"],["Lichá žíla","Vena azygos"]],"vena_cava_inferior":[["Jaterní žíly","Venae hepaticae"],["Ledvinné žíly","Venae renales"],["Společné kyčelní žíly","Venae iliacae communes"]],"coronary_arteries":[["Pravá věnčitá tepna","Arteria coronaria dextra"],["Levá věnčitá tepna","Arteria coronaria sinistra"],["Přední mezikomorová větev","Ramus interventricularis anterior"],["Obtočná větev","Ramus circumflexus"]],"pulmonary_vessels":[["Plicní kmen","Truncus pulmonalis"],["Plicní tepny","Arteriae pulmonales"],["Plicní žíly","Venae pulmonales"]],"carotid":[["Vnitřní krkavice","Arteria carotis interna"],["Zevní krkavice","Arteria carotis externa"]],"arteries_head":[["Lícní tepna","Arteria facialis"],["Povrchová spánková tepna","Arteria temporalis superficialis"],["Páteřní tepna","Arteria vertebralis"],["Spodinová tepna","Arteria basilaris"]],"arteries_thorax":[["Podklíčková tepna","Arteria subclavia"],["Vnitřní hrudní tepna","Arteria thoracica interna"],["Mezižeberní tepny","Arteriae intercostales"]],"arteries_abdomen":[["Útrobní kmen","Truncus coeliacus"],["Horní mezenterická tepna","Arteria mesenterica superior"],["Dolní mezenterická tepna","Arteria mesenterica inferior"],["Ledvinná tepna","Arteria renalis"],["Slezinná tepna","Arteria splenica"],["Jaterní tepna","Arteria hepatica communis"]],"arteries_pelvis":[["Společná kyčelní tepna","Arteria iliaca communis"],["Vnitřní kyčelní tepna","Arteria iliaca interna"],["Zevní kyčelní tepna","Arteria iliaca externa"]],"arteries_arm":[["Podpažní tepna","Arteria axillaris"],["Pažní tepna","Arteria brachialis"],["Vřetenní tepna","Arteria radialis"],["Loketní tepna","Arteria ulnaris"]],"arteries_leg":[["Stehenní tepna","Arteria femoralis"],["Zákolenní tepna","Arteria poplitea"],["Přední holenní tepna","Arteria tibialis anterior"],["Zadní holenní tepna","Arteria tibialis posterior"],["Hřbetní tepna nohy","Arteria dorsalis pedis"]],"veins_thorax":[["Lichá žíla","Vena azygos"],["Pololichá žíla","Vena hemiazygos"],["Podklíčková žíla","Vena subclavia"]],"veins_abdomen":[["Vrátnicová žíla","Vena portae hepatis"],["Slezinná žíla","Vena splenica"],["Horní mezenterická žíla","Vena mesenterica superior"],["Ledvinná žíla","Vena renalis"]],"veins_pelvis":[["Společná kyčelní žíla","Vena iliaca communis"],["Vnitřní kyčelní žíla","Vena iliaca interna"],["Zevní kyčelní žíla","Vena iliaca externa"]],"veins_arm":[["Hlavová žíla","Vena cephalica"],["Královská žíla","Vena basilica"],["Loketní spojka","Vena mediana cubiti"],["Podpažní žíla","Vena axillaris"]],"veins_leg":[["Velká skrytá žíla","Vena saphena magna"],["Malá skrytá žíla","Vena saphena parva"],["Stehenní žíla","Vena femoralis"],["Zákolenní žíla","Vena poplitea"]],"spinal_cord":[["Krční míšní nervy (8 párů)","Nervi cervicales"],["Hrudní míšní nervy (12 párů)","Nervi thoracici"],["Bederní míšní nervy (5 párů)","Nervi lumbales"],["Křížové míšní nervy (5 párů)","Nervi sacrales"],["Kostrční nerv","Nervus coccygeus"],["Koňský ohon","Cauda equina"],["Šedá hmota","Substantia grisea"],["Bílá hmota","Substantia alba"]],"cranial_nerves":[["I. čichový","Nervus olfactorius"],["II. zrakový","Nervus opticus"],["III. okohybný","Nervus oculomotorius"],["IV. kladkový","Nervus trochlearis"],["V. trojklanný","Nervus trigeminus"],["VI. odtahovací","Nervus abducens"],["VII. lícní","Nervus facialis"],["VIII. sluchově-rovnovážný","Nervus vestibulocochlearis"],["IX. jazykohltanový","Nervus glossopharyngeus"],["X. bloudivý","Nervus vagus"],["XI. přídatný","Nervus accessorius"],["XII. podjazykový","Nervus hypoglossus"]],"spine":[["Krční obratle","Vertebrae cervicales"],["Hrudní obratle","Vertebrae thoracicae"],["Bederní obratle","Vertebrae lumbales"],["Křížová kost","Os sacrum"],["Kostrč","Os coccygis"]],"appendix":[["Okružíčko červovitého výběžku","Mesoappendix"],["Ústí červovitého výběžku","Ostium appendicis vermiformis"]],"ureter":[["Břišní část","Pars abdominalis"],["Pánevní část","Pars pelvica"]],"prostate":[["Pravý lalok","Lobus prostatae dexter"],["Levý lalok","Lobus prostatae sinister"]],"ovary":[["Vaječníkový folikul","Folliculus ovaricus"],["Žluté tělísko","Corpus luteum"]],"fallopian_tubes":[["Nálevka vejcovodu","Infundibulum tubae uterinae"],["Třásně","Fimbriae tubae"],["Ampula","Ampulla tubae uterinae"],["Úžina","Isthmus tubae uterinae"]],"vagina":[["Poševní klenba","Fornix vaginae"]],"lung":[["Plicní hrot","Apex pulmonis"],["Plicní báze","Basis pulmonis"]]};
+
+  // ===== barvy =====
+  const VIVID = {
+    skull:0xfff1b8, mandible:0xffc857, teeth:0xffffff, spine_cervical:0xff6b6b, spine_thoracic:0xffa94d, spine_lumbar:0xffd43b, spine:0xffa94d,
+    sternum:0xe599f7, ribs:0x74c0fc, clavicle:0x63e6be, scapula:0x38d9a9, humerus:0x4dabf7, forearm:0x9775fa, hand:0xf783ac,
+    pelvis:0xda77f2, femur:0x69db7c, patella:0xffe066, lower_leg:0x3bc9db, foot:0xff8787,
+    shoulder:0x22b8cf, elbow:0x20c997, wrist:0x15aabf, hip:0x12b886, knee:0x0ca678, ankle:0x1098ad,
+    abdominal_muscles:0xff7043, back_muscles:0x8e44ad, trapezius:0x5c6bc0, chest_muscles:0xe53935, deltoid:0xfb8c00,
+    rotator_cuff:0x00897b, shoulder_muscles:0xf4a261, upper_arm_muscles:0xd81b60, forearm_muscles:0xab47bc, hand_muscles:0xf06292,
+    neck_muscles:0x7cb342, intercostals:0xc0ca33, diaphragm:0x26a69a, gluteal:0x3949ab, iliopsoas:0x6d4c41, quadriceps:0xc62828,
+    hamstrings:0xef6c00, adductors:0xfdd835, calf:0x1e88e5, shin_muscles:0x00acc1, foot_muscles:0x43a047, pelvic_floor:0x8d6e63,
+    brain:0xf48fb1, cerebellum:0xce93d8, brainstem:0x9fa8da, pituitary:0xffeb3b, eye:0x4fc3f7, tongue:0xff5c8a,
+    salivary_glands:0xffcc80, pharynx:0xff8a65, larynx:0x4db6ac, trachea:0x80deea, bronchi:0x29b6f6, lung_l:0xff9eb5, lung_r:0xffb3c1,
+    heart:0xd50000, thymus:0xb39ddb, esophagus:0xffab91, stomach:0xffa726, small_intestine:0xffcc66, colon:0xbf8f60, appendix:0x8bc34a,
+    liver:0x8d3b2f, gallbladder:0x2e9e44, pancreas:0xffe082, spleen:0x7b1fa2, kidney:0xa1432f, adrenal:0xffb300,
+    ureter:0xffee58, bladder:0xfff176, prostate:0x9ccc65, reproductive:0xba8cff, uterus:0xec407a, ovary:0xf8bbd0,
+    fallopian_tubes:0xf48fb1, vagina:0xd4618c, breast:0xffc1a1
+  };
+  // atlasové (přirozené) odstíny
+  const ATLAS = {
+    skin:0xf0c8a8, teeth:0xfffdf5, brain:0xe8a9b0, cerebellum:0xd8929c, brainstem:0xc9a08c, eye:0xf5f5f5, tongue:0xd46a6a,
+    lung_l:0xe79a9a, lung_r:0xe79a9a, heart:0xa8201a, liver:0x7a2e1f, gallbladder:0x3f7d3a, stomach:0xd9967a, small_intestine:0xe6a58c,
+    colon:0xc98d72, pancreas:0xe3c16f, spleen:0x6e2a4f, kidney:0x8e3b2e, adrenal:0xd9a441, bladder:0xd8c27a, ureter:0xd8c27a,
+    trachea:0xc9d6df, bronchi:0xb8c9d6, larynx:0xc9d6df, breast:0xe9b99a, diaphragm:0xb5524a
+  };
+  let colorMode = 'vivid';
+  function baseKey(key) { return DETAILS[key] ? key : (key||'').replace(/_[lr]$/,''); }
+  function colorFor(key, sys) {
+    if (colorMode === 'system') return SYSTEM_COLORS[sys] || 0xaaaaaa;
+    const b = baseKey(key);
+    // cévy a nervy: tepny červeně, žíly modře, plicní fialově
+    if (b === 'pulmonary_vessels') return 0x9b59d0;
+    if (/^(veins|vena)/.test(b)) return 0x2f6fe4;
+    if (/^(arteries|carotid|coronary|aorta)/.test(b)) return b === 'coronary_arteries' ? 0xff6d00 : 0xe3262f;
+    if (sys === 'nerves' && (b === 'spinal_cord' || b === 'cranial_nerves')) return 0xffd60a;
+    const table = colorMode === 'vivid' ? VIVID : ATLAS;
+    return table[key] ?? table[b] ?? SYSTEM_COLORS[sys] ?? 0xaaaaaa;
+  }
+  function recolor() {
+    clickableMeshes.forEach(mesh => {
+      const meta = meshMeta.get(mesh);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach(m => m && m.color && m.color.setHex(colorFor(meta.key, meta.system)));
+      if (meta.part) mats.forEach(m => m?.color?.offsetHSL(0, 0, meta.part.shade));
+    });
+  }
+  function detailsFor(meta) { if (meta.part) return []; return DETAILS[meta.key] || DETAILS[baseKey(meta.key)] || []; }
+  const fold = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+
+  function normalizeKey(raw) {
+    return (raw||'').toLowerCase().replace(/[^a-z0-9_\s]/g,'').replace(/[\s\-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');
+  }
+  function lookupName(raw) {
+    const key = normalizeKey(raw);
+    if (NAMES[key]) return {...NAMES[key], key};
+    for (const [k,v] of Object.entries(NAMES)) {
+      if (key.includes(k) || k.includes(key)) return {...v, key:k};
+    }
+    const pretty = (raw||'struktura').replace(/_/g,' ');
+    return {cs:pretty, la:pretty, desc:'', key};
+  }
+
+  const systemVisibility = {skin:false,muscles:true,skeleton:true,organs:true,vessels:true,nerves:true};
+  const systemOpacity = {skin:1,muscles:1,skeleton:1,organs:1,vessels:1,nerves:1};
+  let currentRoot = null;
+  let clickableMeshes = [];
+  let explodeTarget = 0, explodeCurrent = 0;
+  const originalPositions = new Map();
+  const wallPositions = new Map();
+  const meshMeta = new Map();
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let hoveredMesh = null, isolatedMesh = null, activeLabelEl = null, activeLabelMesh = null;
+
+  function detectSystem(obj) {
+    let p = obj.parent;
+    while (p) {
+      const n = (p.name||'').toLowerCase();
+      if (['skin','skeleton','muscles','organs','vessels','nerves'].includes(n)) return n;
+      p = p.parent;
+    }
+    // heuristika podle jména
+    const n = (obj.name||'').toLowerCase();
+    if (/skin|cutis/.test(n)) return 'skin';
+    if (/muscle|muscul/.test(n)) return 'muscles';
+    if (/bone|skull|femur|rib|spine|pelvis|humer|tibia|clav|scap/.test(n)) return 'skeleton';
+    if (/arter|vein|aorta|vena|vessel/.test(n)) return 'vessels';
+    if (/nerve|spinal|brain/.test(n)) return 'nerves';
+    return 'organs';
+  }
+
+  function clearRoot() {
+    if (!currentRoot) return;
+    scene.remove(currentRoot);
+    currentRoot.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(m=>m.dispose());
+        else o.material.dispose();
+      }
+    });
+    currentRoot = null;
+    clickableMeshes = [];
+    originalPositions.clear();
+    wallPositions.clear();
+    meshMeta.clear();
+    isolatedMesh = null; hoveredMesh = null;
+    clearActiveLabel();
+    clearAllLabels();
+  }
+
+
+  // Rozdělení kostí na části podle polohy (hranice jsou přibližné)
+  const ROM=['I','II','III','IV','V'];
+  const P=(cs,la)=>[cs,la];
+  const fold0=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  function splitBones(root){
+    const list=[]; root.traverse(o=>{ if(o.isMesh && detectSystem(o)==='skeleton') list.push(o); });
+    list.forEach(o=>splitMesh(o, lookupName(o.name||'').key));
+  }
+  function splitMesh(mesh,key){
+    const base=key.replace(/_[lr]$/,''), side=(key.match(/_([lr])$/)||[])[1];
+    if(!['skull','spine_cervical','spine_thoracic','spine_lumbar','ribs','sternum','pelvis','mandible','clavicle','patella','scapula','humerus','forearm','hand','femur','lower_leg','foot'].includes(base)) return;
+    const g=mesh.geometry, pos=g.attributes.position, idx=g.index;
+    const n=(idx?idx.count:pos.count)/3, I=i=>idx?idx.getX(i):i;
+    const V=[], box=new THREE.Box3();
+    for(let i=0;i<pos.count;i++){ const v=new THREE.Vector3(pos.getX(i),pos.getY(i),pos.getZ(i)).applyMatrix4(mesh.matrixWorld); V.push(v); box.expandByPoint(v); }
+    const size=box.getSize(new THREE.Vector3()), mid=box.getCenter(new THREE.Vector3());
+    const T=[]; for(let t=0;t<n;t++) T.push(new THREE.Vector3().add(V[I(3*t)]).add(V[I(3*t+1)]).add(V[I(3*t+2)]).divideScalar(3));
+    // souvislé kusy sítě (samostatné kosti)
+    const par=[], ids=new Map();
+    const find=a=>{ while(par[a]!==a){ par[a]=par[par[a]]; a=par[a]; } return a; };
+    const vid=V.map(v=>{ const k=v.toArray().map(c=>Math.round(c*5000)).join(); if(!ids.has(k)){ ids.set(k,par.length); par.push(par.length); } return ids.get(k); });
+    for(let t=0;t<n;t++){ const a=find(vid[I(3*t)]); par[find(vid[I(3*t+1)])]=a; par[find(vid[I(3*t+2)])]=a; }
+    const comps=new Map();
+    for(let t=0;t<n;t++){ const r=find(vid[I(3*t)]); if(!comps.has(r)) comps.set(r,{tris:[],c:new THREE.Vector3()}); const q=comps.get(r); q.tris.push(t); q.c.add(T[t]); }
+    const C=[...comps.values()]; C.forEach(q=>q.c.divideScalar(q.tris.length));
+    const sideCs=(s,m,f,nn)=>s==='l'?(m==='m'?'levý':m==='f'?'levá':'levé'):(m==='m'?'pravý':m==='f'?'pravá':'pravé');
+    const sx=p=>p.x>mid.x?'l':'r';
+    const h=p=>(p.y-box.min.y)/(size.y||1), f=p=>(p.z-box.min.z)/(size.z||1);
+    // 0 = u střední roviny těla, 1 = zevní okraj
+    const ax0=Math.min(Math.abs(box.min.x),Math.abs(box.max.x)), lat=p=>(Math.abs(p.x)-ax0)/(size.x||1);
+    const out=new Map();
+    const put=(t,cs,la)=>{ const k=cs+'|'+la; if(!out.has(k)) out.set(k,[]); out.get(k).push(t); };
+    const tag=(p,m)=>side?` ${sideCs(side,m)}`:'';
+    const S=side?(side==='l'?' sin.':' dx.'):'';
+    let fn=null;
+    if(base==='skull') fn=p=>{
+      const u=Math.abs(p.x-mid.x)/(size.x/2), v=h(p), w=f(p), s=sx(p);
+      const pair=(cs,la,m)=>P(cs+' '+sideCs(s,m), la+(s==='l'?' sin.':' dx.'));
+      if(w>.72){
+        if(v>.6) return P('Čelní kost','Os frontale');
+        if(u<.18 && v>.38) return P('Nosní kost','Os nasale');
+        if(u>.5 && v>.28) return pair('Lícní kost','Os zygomaticum','f');
+        if(v<.4) return pair('Horní čelist','Maxilla','f');
+        return P('Očnice (slzná a čichová kost)','Orbita (os lacrimale, os ethmoidale)');
+      }
+      if(w<.24 && v<.65) return P('Týlní kost','Os occipitale');
+      if(v>.58) return w>.62?P('Čelní kost','Os frontale'):pair('Temenní kost','Os parietale','f');
+      if(u>.55) return w>.58?P('Klínová kost','Os sphenoidale'):pair('Spánková kost','Os temporale','f');
+      if(v<.3 && w>.5) return P('Patrová kost a radličná kost','Os palatinum et vomer');
+      return w<.4?P('Týlní kost (spodina)','Os occipitale (basis)'):P('Klínová kost','Os sphenoidale');
+    };
+    const sp={spine_cervical:[7,'C','krční','cervicalis'],spine_thoracic:[12,'Th','hrudní','thoracica'],spine_lumbar:[5,'L','bederní','lumbalis']}[base];
+    if(sp) fn=p=>{ const i=Math.min(sp[0],1+Math.floor((1-h(p))*sp[0]));
+      if(sp[1]==='C'&&i===1) return P('Nosič (C1)','Atlas');
+      if(sp[1]==='C'&&i===2) return P('Čepovec (C2)','Axis');
+      return P(`${i}. ${sp[2]} obratel (${sp[1]}${i})`,`Vertebra ${sp[3]} ${i}`); };
+    if(base==='sternum') fn=p=>h(p)>.68?P('Rukojeť hrudní kosti','Manubrium sterni'):h(p)>.14?P('Tělo hrudní kosti','Corpus sterni'):P('Mečovitý výběžek','Processus xiphoideus');
+    if(base==='pelvis') fn=p=>{
+      const s=sx(p), u=Math.abs(p.x-mid.x)/(size.x/2), v=h(p), w=f(p), e=s==='l'?' sin.':' dx.';
+      if(u<.3 && w<.55) return v<.28?P('Kostrč','Os coccygis'):P('Křížová kost','Os sacrum');
+      if(v>.48) return P('Kyčelní kost '+sideCs(s,'f'),'Os ilium'+e);
+      return w>.55?P('Stydká kost '+sideCs(s,'f'),'Os pubis'+e):P('Sedací kost '+sideCs(s,'f'),'Os ischii'+e);
+    };
+    if(base==='scapula') fn=p=>h(p)>.75&&lat(p)>.6?P('Nadpažek'+tag(p,'m'),'Acromion'+S):f(p)<.3?P('Hřeben lopatky'+tag(p,'m'),'Spina scapulae'+S):P('Tělo lopatky'+tag(p,'n'),'Corpus scapulae'+S);
+    if(base==='humerus') fn=p=>h(p)>.86?P('Hlavice pažní kosti'+tag(p,'f'),'Caput humeri'+S):h(p)>.16?P('Tělo pažní kosti'+tag(p,'n'),'Corpus humeri'+S):P('Dolní konec pažní kosti'+tag(p,'m'),'Condylus humeri'+S);
+    if(base==='femur') fn=p=>h(p)>.86?(lat(p)<.5?P('Hlavice a krček stehenní kosti'+tag(p,'f'),'Caput et collum femoris'+S):P('Velký chocholík'+tag(p,'m'),'Trochanter major'+S)):h(p)>.13?P('Tělo stehenní kosti'+tag(p,'n'),'Corpus femoris'+S):(lat(p)<.5?P('Vnitřní kondyl'+tag(p,'m'),'Condylus medialis'+S):P('Zevní kondyl'+tag(p,'m'),'Condylus lateralis'+S));
+    if(base==='forearm'||base==='lower_leg'){
+      const names=base==='forearm'?[P('Vřetenní kost'+tag(0,'f'),'Radius'+S),P('Loketní kost'+tag(0,'f'),'Ulna'+S)]:[P('Lýtková kost'+tag(0,'f'),'Fibula'+S),P('Holenní kost'+tag(0,'f'),'Tibia'+S)];
+      // [zevní, vnitřní]; sklon končetiny se odečítá proložením přímky
+      let my=0,mx=0; T.forEach(p=>{my+=p.y;mx+=Math.abs(p.x);}); my/=n; mx/=n;
+      let a=0,b=0; T.forEach(p=>{a+=(p.y-my)*(Math.abs(p.x)-mx);b+=(p.y-my)**2;}); const k=a/(b||1);
+      const res=p=>Math.abs(p.x)-mx-k*(p.y-my);
+      const big=C.filter(q=>q.tris.length>n*.15);
+      if(big.length===2){ big.sort((x,y)=>res(y.c)-res(x.c));
+        C.forEach(q=>{ const i=q.c.distanceTo(big[0].c)<q.c.distanceTo(big[1].c)?0:1; q.tris.forEach(t=>put(t,...names[i])); }); }
+      else fn=p=>names[res(p)>0?0:1];
+    }
+    if(base==='ribs' && C.length>=20){
+      ['l','r'].forEach(s=>{ const q=C.filter(c=>sx(c.c)===s && c.tris.length>n/200).sort((a,b)=>b.c.y-a.c.y);
+        q.forEach((c,i)=>{ const nr=Math.min(12,i+1); c.tris.forEach(t=>put(t,`${nr}. žebro ${sideCs(s,'n')}`,`Costa ${nr} ${s==='l'?'sin.':'dx.'}`)); }); });
+      C.filter(c=>c.tris.length<=n/200).forEach(c=>c.tris.forEach(t=>put(t,'Žeberní chrupavky','Cartilagines costales')));
+    } else if(base==='ribs') fn=p=>{ const s=sx(p); return P((s==='l'?'Levá':'Pravá')+' žebra','Costae '+(s==='l'?'sin.':'dx.')); };
+    // prsty: 0 = palec (u ruky zevně, u nohy uvnitř)
+    const col=(p,thumbOut)=>{ const c=Math.max(0,Math.min(4,Math.floor(lat(p)*5))); return thumbOut?4-c:c; };
+    if(base==='hand') fn=p=>{ const v=h(p), i=col(p,true);
+      if(v>.75) return P('Zápěstní kůstky'+tag(p,'n'),'Ossa carpi'+S);
+      if(v>.42) return P(`${i+1}. záprstní kost${tag(p,'f')}`,`Os metacarpale ${ROM[i]}${S}`);
+      return P(`Články ${i+1}. prstu${tag(p,'f')}`,`Phalanges digiti ${ROM[i]}${S}`); };
+    if(base==='foot') fn=p=>{ const w=f(p), i=col(p,false), v=h(p);
+      if(w<.25) return P('Patní kost'+tag(p,'f'),'Calcaneus'+S);
+      if(w<.42) return v>.45?P('Hlezenní kost'+tag(p,'f'),'Talus'+S):P('Patní kost'+tag(p,'f'),'Calcaneus'+S);
+      if(w<.52) return i>2?P('Krychlová kost'+tag(p,'f'),'Os cuboideum'+S):P('Loďkovitá kost'+tag(p,'f'),'Os naviculare'+S);
+      if(w<.6) return i>2?P('Krychlová kost'+tag(p,'f'),'Os cuboideum'+S):P('Klínové kosti'+tag(p,'n'),'Ossa cuneiformia'+S);
+      if(w<.82) return P(`${i+1}. nártní kost${tag(p,'f')}`,`Os metatarsale ${ROM[i]}${S}`);
+      return P(`Články ${i+1}. prstu nohy${tag(p,'m')}`,`Phalanges digiti ${ROM[i]} pedis${S}`); };
+    if(fn) C.forEach(q=>q.tris.forEach(t=>put(t,...fn(T[t]))));
+    if(base==='mandible'||base==='clavicle'||base==='patella'){ const nm=base==='mandible'?'Dolní čelist|Mandibula':base==='clavicle'?'Klíční kost'+tag(0,'f')+'|Clavicula'+S:'Čéška'+tag(0,'f')+'|Patella'+S; out.set(nm,T.map((_,t)=>t)); }
+    // druhá úroveň: části jednotlivých kostí
+    const fine=new Map();
+    out.forEach((tris,name)=>{
+      const [cs,la]=name.split('|'), b=new THREE.Box3(); tris.forEach(t=>b.expandByPoint(T[t]));
+      const d=b.getSize(new THREE.Vector3()), m=b.getCenter(new THREE.Vector3());
+      const inner=Math.min(Math.abs(b.min.x),Math.abs(b.max.x));
+      tris.forEach(t=>{
+        const p=T[t], v=(p.y-b.min.y)/(d.y||1), w=(p.z-b.min.z)/(d.z||1), l=(Math.abs(p.x)-inner)/(d.x||1), u=Math.abs(p.x-m.x)/(d.x/2||1);
+        let q=null, c;
+        if(/^Vretenni/.test(fold0(cs))) q=v>.93?['Hlavice','caput']:v>.87?['Krček','collum']:v<.07?['Bodcovitý výběžek','processus styloideus']:['Tělo','corpus'];
+        else if(/^Loketni/.test(fold0(cs))) q=v>.93?['Okovec','olecranon']:v>.87?['Korunový výběžek','processus coronoideus']:v<.03?['Bodcovitý výběžek','processus styloideus']:v<.08?['Hlavice','caput']:['Tělo','corpus'];
+        else if(/^Holenni/.test(fold0(cs))) q=v>.92?(l<.5?['Vnitřní kondyl','condylus medialis']:['Zevní kondyl','condylus lateralis']):v>.83&&w>.6?['Drsnatina','tuberositas tibiae']:v<.07?['Vnitřní kotník','malleolus medialis']:['Tělo','corpus'];
+        else if(/^Lytkova/.test(fold0(cs))) q=v>.93?['Hlavice','caput']:v<.09?['Zevní kotník','malleolus lateralis']:['Tělo','corpus'];
+        else if(/^Telo pazni/.test(fold0(cs))) q=v>.92?['Chirurgický krček','collum chirurgicum']:v>.5&&v<.66&&l>.6?['Deltová drsnatina','tuberositas deltoidea']:null;
+        else if(/^Dolni konec pazni/.test(fold0(cs))) q=l<.25?['Vnitřní nadkloubní hrbol','epicondylus medialis']:l>.75?['Zevní nadkloubní hrbol','epicondylus lateralis']:l<.55?['Kladka','trochlea humeri']:['Hlavička','capitulum humeri'];
+        else if(/^Hlavice a krcek/.test(fold0(cs))) q=l<.55?['Hlavice','caput femoris']:['Krček','collum femoris'];
+        else if(/^Telo stehenni/.test(fold0(cs))) q=v>.9&&l<.4?['Malý chocholík','trochanter minor']:w<.3&&v>.25&&v<.75?['Drsná čára','linea aspera']:null;
+        else if(/obratel/.test(cs)) q=w>.58?['Tělo obratle','corpus vertebrae']:w<.3&&u<.3?['Trnový výběžek','processus spinosus']:u>.55?['Příčný výběžek','processus transversus']:['Oblouk obratle','arcus vertebrae'];
+        else if(/^Spankova/.test(fold0(cs))) q=v<.3&&w<.45?['Bradavkový výběžek','processus mastoideus']:v<.55&&w>.7?['Lícní výběžek','processus zygomaticus']:['Šupina','pars squamosa'];
+        else if(/^Tylni kost$/.test(fold0(cs))) q=u<.2&&v>.35&&v<.6?['Zevní týlní hrbol','protuberantia occipitalis externa']:null;
+        else if(/^Horni celist/.test(fold0(cs))) q=v<.3?['Zubní výběžek','processus alveolaris']:null;
+        else if(cs==='Dolní čelist') q=v>.8&&w<.25?['Kloubní výběžek','processus condylaris']:v>.75&&w<.5?['Svalový výběžek','processus coronoideus']:v<.35&&w<.2?['Úhel','angulus mandibulae']:w<.3?['Rameno','ramus mandibulae']:w>.85&&u<.3?['Bradový výčnělek','protuberantia mentalis']:['Tělo','corpus mandibulae'];
+        else if(/^Klicni/.test(fold0(cs))) q=l<.2?['Hrudní konec','extremitas sternalis']:l>.8?['Nadpažkový konec','extremitas acromialis']:['Tělo','corpus'];
+        else if(/^Ceska/.test(fold0(cs))) q=v>.65?['Báze','basis']:v<.3?['Hrot','apex']:['Tělo','corpus'];
+        else if(/^Telo lopatky/.test(fold0(cs))) q=v<.15?['Dolní úhel','angulus inferior']:v>.72&&w>.65?['Zobcovitý výběžek','processus coracoideus']:v>.55&&v<.82&&l>.75?['Kloubní jamka','cavitas glenoidalis']:null;
+        else if(/^Zapestni kustky/.test(fold0(cs))){ const i=Math.max(0,Math.min(3,Math.floor((1-l)*4)));
+          c=(v>.5?[['Loďkovitá kost','Os scaphoideum'],['Poloměsíčitá kost','Os lunatum'],['Trojhranná kost','Os triquetrum'],['Hrášková kost','Os pisiforme']]:[['Trapézová kost','Os trapezium'],['Trapézovitá kost','Os trapezoideum'],['Hlavatá kost','Os capitatum'],['Hákovitá kost','Os hamatum']])[i];
+          return add(c[0]+(side?' '+sideCs(side,'f'):''), c[1]+S, t); }
+        else if(/^Klinove kosti/.test(fold0(cs))){ c=l<.34?['vnitřní','mediale']:l<.67?['střední','intermedium']:['zevní','laterale']; return add('Klínová kost '+c[0],'Os cuneiforme '+c[1]+S,t); }
+        else if(/^Clanky/.test(fold0(cs))){ const x=/nohy/.test(cs)?w:1-v, thumb=/ 1\. /.test(cs);
+          q=thumb?(x<.55?['Základní článek','phalanx proximalis']:['Koncový článek','phalanx distalis']):x<.45?['Základní článek','phalanx proximalis']:x<.75?['Střední článek','phalanx media']:['Koncový článek','phalanx distalis']; }
+        q?add(q[0]+' – '+cs, q[1]+' ('+la+')', t):add(cs,la,t);
+      });
+    });
+    function add(a,b,t){ const k=a+'|'+b; if(!fine.has(k)) fine.set(k,[]); fine.get(k).push(t); }
+    out.clear(); fine.forEach((v,k)=>out.set(k,v));
+    if(out.size<2) return;
+    let k=0;
+    out.forEach((tris,name)=>{
+      const [cs,la]=name.split('|'), ng=new THREE.BufferGeometry();
+      for(const [an,at] of Object.entries(g.attributes)){
+        const arr=new Float32Array(tris.length*3*at.itemSize); let o=0;
+        tris.forEach(t=>{ for(let c=0;c<3;c++){ const i=I(3*t+c); for(let d=0;d<at.itemSize;d++) arr[o++]=[at.getX,at.getY,at.getZ,at.getW][d].call(at,i); } });
+        ng.setAttribute(an,new THREE.BufferAttribute(arr,at.itemSize));
+      }
+      const m=new THREE.Mesh(ng,mesh.material);
+      m.name=mesh.name; m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale);
+      m.userData={...mesh.userData, part:{cs,la,shade:((k++%5)-2)*.055}};
+      mesh.parent.add(m);
+    });
+    mesh.parent.remove(mesh);
+  }
+
+  function indexMeshes(root) {
+    clickableMeshes = [];
+    meshMeta.clear();
+    originalPositions.clear();
+    root.updateMatrixWorld(true);
+    splitBones(root);
+    root.updateMatrixWorld(true);
+    root.traverse(obj => {
+      if (!obj.isMesh) return;
+      const rawName = obj.name || 'part';
+      const sys = detectSystem(obj);
+      const found = lookupName(rawName);
+      const colorHex = colorFor(found.key, sys);
+      const c = new THREE.Color(colorHex);
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const part = obj.userData.part;
+      if (part) c.offsetHSL(0, 0, part.shade);
+      const newMats = mats.map(m => {
+        if (!m) return new THREE.MeshStandardMaterial({ color: c });
+        const mat = m.clone();
+        if (mat.color) mat.color.copy(c);
+        if ('roughness' in mat) mat.roughness = 0.55;
+        if ('metalness' in mat) mat.metalness = 0.05;
+        if ('emissive' in mat) { mat.emissive.setHex(0x000000); mat.emissiveIntensity = 0; }
+        mat.side = THREE.DoubleSide;
+        mat.transparent = false;
+        mat.opacity = 1;
+        return mat;
+      });
+      obj.material = newMats.length === 1 ? newMats[0] : newMats;
+      const box = new THREE.Box3().setFromObject(obj);
+      meshMeta.set(obj, {
+        rawName, key: found.key, system: sys, cs: part?part.cs:found.cs, la: part?part.la:found.la, desc: part?'':(found.desc||''), part,
+        restSize: box.getSize(new THREE.Vector3()),
+        restCenter: box.getCenter(new THREE.Vector3())
+      });
+      originalPositions.set(obj, obj.position.clone());
+      obj.userData._origScale = obj.scale.clone();
+      clickableMeshes.push(obj);
+    });
+    computeWallLayout();
+    setHud('meshes: ' + clickableMeshes.length);
+  }
+
+  function computeWallLayout() {
+    wallPositions.clear();
+    const items = clickableMeshes.filter(m => m.visible && (!isolatedMesh || m === isolatedMesh));
+    if (!items.length) return;
+    const cards = items.map(mesh => {
+      const meta = meshMeta.get(mesh);
+      const size = meta?.restSize || new THREE.Vector3(0.2,0.2,0.2);
+      const center = meta?.restCenter || new THREE.Vector3();
+      return { mesh, center: center.clone(), width: Math.max(0.12, size.x)+0.18, height: Math.max(0.12, size.y)+0.18 };
+    });
+    cards.sort((a,b)=>b.height-a.height);
+    const totalArea = cards.reduce((s,c)=>s+c.width*c.height,0);
+    let targetWidth = Math.max(2.5, Math.sqrt(totalArea)*1.35);
+    let x=0,y=0,rowH=0,usedW=0;
+    const slots=[];
+    for (const c of cards) {
+      if (x>0 && x+c.width>targetWidth) { x=0; y+=rowH; rowH=0; }
+      slots.push({mesh:c.mesh, center:c.center, lx:x+c.width/2, ly:y+c.height/2});
+      x+=c.width; usedW=Math.max(usedW,x); rowH=Math.max(rowH,c.height);
+    }
+    const totalH = y+rowH;
+    slots.forEach(s => {
+      wallPositions.set(s.mesh, {
+        targetCenter: new THREE.Vector3(s.lx - usedW/2, 1.1 + (totalH - s.ly), 0.3),
+        origCenter: s.center.clone()
+      });
+    });
+  }
+
+  function applyExplode(t) {
+    originalPositions.forEach((restLocal, mesh) => {
+      const slot = wallPositions.get(mesh);
+      const origS = mesh.userData._origScale || new THREE.Vector3(1,1,1);
+      if (!slot || t < 0.001) {
+        mesh.position.copy(restLocal);
+        mesh.scale.copy(origS);
+        return;
+      }
+      const deltaWorld = slot.targetCenter.clone().sub(slot.origCenter).multiplyScalar(t);
+      if (mesh.parent) {
+        const q = new THREE.Quaternion();
+        const s = new THREE.Vector3();
+        const p = new THREE.Vector3();
+        mesh.parent.matrixWorld.decompose(p, q, s);
+        const dLocal = deltaWorld.clone().applyQuaternion(q.clone().invert());
+        if (s.x) dLocal.x /= s.x;
+        if (s.y) dLocal.y /= s.y;
+        if (s.z) dLocal.z /= s.z;
+        mesh.position.copy(restLocal).add(dLocal);
+      } else {
+        mesh.position.copy(restLocal).add(deltaWorld);
+      }
+      const sc = 1 - t*0.12;
+      mesh.scale.set(origS.x*sc, origS.y*sc, origS.z*sc);
+    });
+  }
+
+  function setSystemVisibility(system, visible) {
+    systemVisibility[system] = visible;
+    clickableMeshes.forEach(mesh => {
+      const meta = meshMeta.get(mesh);
+      if (meta && meta.system === system) {
+        mesh.visible = isolatedMesh ? (mesh === isolatedMesh) : visible;
+      }
+    });
+    computeWallLayout();
+  }
+
+  function setSystemOpacity(system, opacity) {
+    systemOpacity[system] = opacity;
+    clickableMeshes.forEach(mesh => {
+      const meta = meshMeta.get(mesh);
+      if (meta && meta.system === system) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach(m => {
+          if (!m) return;
+          m.opacity = opacity;
+          m.transparent = opacity < 0.99;
+          m.depthWrite = opacity > 0.9;
+        });
+      }
+    });
+  }
+
+  function frameCamera(root) {
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 1);
+    const dist = maxDim * 1.8;
+    controls.target.copy(center);
+    camera.position.set(center.x + dist*0.35, center.y + dist*0.15, center.z + dist);
+    controls.update();
+  }
+
+  // ===== SIMPLE procedural body (always works offline) =====
+  function buildSimpleBody() {
+    const root = new THREE.Group();
+    root.name = 'simple';
+
+    function part(name, sys, geo, color, x,y,z, sx=1,sy=1,sz=1) {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = name;
+      mesh.position.set(x,y,z);
+      mesh.scale.set(sx,sy,sz);
+      const group = new THREE.Group();
+      group.name = sys;
+      group.add(mesh);
+      root.add(group);
+      return mesh;
+    }
+
+    const box = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+    const sph = (r) => new THREE.SphereGeometry(r, 24, 16);
+    const cyl = (t,b,h) => new THREE.CylinderGeometry(t,b,h,16);
+
+    // skeleton-ish + organs + skin silhouette pieces
+    part('skull','skeleton', sph(0.18), 0xf0e6d0, 0, 1.72, 0);
+    part('brain','organs', sph(0.14), 0xe8b4b8, 0, 1.72, 0);
+    part('spine','skeleton', cyl(0.04,0.05,0.7), 0xe8dcc8, 0, 1.2, -0.05);
+    part('ribs','skeleton', box(0.42,0.35,0.25), 0xe8dcc8, 0, 1.35, 0);
+    part('sternum','skeleton', box(0.06,0.28,0.03), 0xf0e6d0, 0, 1.35, 0.12);
+    part('pelvis','skeleton', box(0.32,0.16,0.2), 0xe8dcc8, 0, 0.85, 0);
+    part('humerus_l','skeleton', cyl(0.035,0.03,0.38), 0xe8dcc8, -0.32, 1.25, 0);
+    part('humerus_r','skeleton', cyl(0.035,0.03,0.38), 0xe8dcc8, 0.32, 1.25, 0);
+    part('forearm_l','skeleton', cyl(0.03,0.025,0.34), 0xe8dcc8, -0.32, 0.88, 0);
+    part('forearm_r','skeleton', cyl(0.03,0.025,0.34), 0xe8dcc8, 0.32, 0.88, 0);
+    part('femur_l','skeleton', cyl(0.045,0.04,0.48), 0xe8dcc8, -0.12, 0.52, 0);
+    part('femur_r','skeleton', cyl(0.045,0.04,0.48), 0xe8dcc8, 0.12, 0.52, 0);
+    part('lower_leg_l','skeleton', cyl(0.035,0.03,0.42), 0xe8dcc8, -0.12, 0.12, 0);
+    part('lower_leg_r','skeleton', cyl(0.035,0.03,0.42), 0xe8dcc8, 0.12, 0.12, 0);
+
+    part('heart','organs', sph(0.09), 0xc0392b, -0.04, 1.38, 0.05, 1, 1.15, 0.9);
+    part('lung_l','organs', sph(0.12), 0xe8a090, -0.14, 1.38, 0, 0.9, 1.2, 0.8);
+    part('lung_r','organs', sph(0.12), 0xe8a090, 0.14, 1.38, 0, 0.9, 1.2, 0.8);
+    part('liver','organs', box(0.22,0.1,0.14), 0xa04030, 0.06, 1.12, 0.04);
+    part('stomach','organs', sph(0.08), 0xd4a574, -0.06, 1.1, 0.06);
+
+    part('upper_arm_muscles_l','muscles', cyl(0.055,0.05,0.36), 0xd94a4a, -0.32, 1.25, 0);
+    part('upper_arm_muscles_r','muscles', cyl(0.055,0.05,0.36), 0xd94a4a, 0.32, 1.25, 0);
+    part('abdominal_muscles','muscles', box(0.28,0.28,0.08), 0xd94a4a, 0, 1.12, 0.12);
+    part('back_muscles','muscles', box(0.3,0.4,0.08), 0xc0392b, 0, 1.25, -0.12);
+
+    part('skin','skin', new THREE.CapsuleGeometry(0.28, 0.9, 8, 16), 0xf0c8a8, 0, 1.2, 0, 1, 1, 0.85);
+
+    return root;
+  }
+
+  function setLoadProgress(pct, text, step) {
+    const bar = document.getElementById('load-bar');
+    const stepEl = document.getElementById('load-step');
+    if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (text) loadPct.textContent = text;
+    if (step && stepEl) stepEl.textContent = step;
+  }
+
+  /** Postupné odhalení vrstev: kostra → orgány → cévy/nervy → svaly (kůže zůstává vyp) */
+  function progressiveReveal() {
+    const order = [
+      { sys: 'skeleton', delay: 0 },
+      { sys: 'organs', delay: 180 },
+      { sys: 'vessels', delay: 320 },
+      { sys: 'nerves', delay: 400 },
+      { sys: 'muscles', delay: 520 }
+    ];
+    // nejdřív vše schovej kromě kostry
+    ['skin','muscles','organs','vessels','nerves'].forEach(s => {
+      systemVisibility[s] = false;
+      const btn = document.querySelector(`[data-system="${s}"]`);
+      if (btn) btn.classList.remove('active');
+      setSystemVisibility(s, false);
+    });
+    systemVisibility.skeleton = true;
+    document.querySelector('[data-system="skeleton"]')?.classList.add('active');
+    setSystemVisibility('skeleton', true);
+
+    order.forEach(({ sys, delay }) => {
+      setTimeout(() => {
+        if (sys === 'skeleton') return;
+        systemVisibility[sys] = true;
+        document.querySelector(`[data-system="${sys}"]`)?.classList.add('active');
+        setSystemVisibility(sys, true);
+        setHud('vrstva: ' + sys + ' · ' + clickableMeshes.length + ' parts');
+      }, delay);
+    });
+  }
+
+  function showRoot(root, label, opts = {}) {
+    clearRoot();
+    currentRoot = root;
+    scene.add(root);
+    indexMeshes(root);
+    explodeCurrent = explodeTarget = 0;
+    const ex = document.getElementById('explode');
+    if (ex) ex.value = 0;
+    applyExplode(0);
+    Object.keys(systemOpacity).forEach(s => setSystemOpacity(s, systemOpacity[s]));
+    frameCamera(root);
+    loadingEl.style.display = 'none';
+    setLoadProgress(100, 'Hotovo', label);
+
+    if (opts.progressive) {
+      progressiveReveal();
+    } else {
+      Object.keys(systemVisibility).forEach(s => setSystemVisibility(s, systemVisibility[s]));
+      // sync buttons
+      document.querySelectorAll('[data-system]').forEach(btn => {
+        btn.classList.toggle('active', !!systemVisibility[btn.dataset.system]);
+      });
+    }
+
+    infoEl.innerHTML = `<div class="cs">Klikni na strukturu</div><div class="lat">${label}</div>`;
+    toast(label + ' · ' + clickableMeshes.length + ' částí');
+    setHud('OK · ' + clickableMeshes.length + ' meshes');
+  }
+
+  async function loadGLB(url, label) {
+    loadingEl.style.display = 'flex';
+    setLoadProgress(2, 'Načítám ' + label + '…', '1/4 Dekompresor');
+    setHud('load GLB…');
+    try {
+      const loader = new GLTFLoader();
+      // 1) Meshopt WASM ready předem = rychlejší parse
+      if (MeshoptDecoder) {
+        setLoadProgress(8, 'Připravuji dekompresi…', '1/4 Meshopt WASM');
+        if (MeshoptDecoder.ready) await MeshoptDecoder.ready;
+        loader.setMeshoptDecoder(MeshoptDecoder);
+      }
+      setLoadProgress(12, 'Stahuji model…', '2/4 Download');
+
+      const gltf = await new Promise((resolve, reject) => {
+        loader.load(
+          url,
+          resolve,
+          (ev) => {
+            if (ev.total) {
+              const p = Math.round(ev.loaded / ev.total * 100);
+              // download mapuje na 12–75 %
+              setLoadProgress(12 + p * 0.63, `Stahuji… ${p} %`, '2/4 Download ' + Math.round(ev.loaded/1024) + ' kB');
+            } else {
+              setLoadProgress(30, `Stahuji… ${Math.round(ev.loaded/1024)} kB`, '2/4 Download');
+            }
+          },
+          reject
+        );
+      });
+
+      setLoadProgress(78, 'Zpracovávám geometrii…', '3/4 Parse + index');
+      // nech UI vykreslit progress
+      await new Promise(r => setTimeout(r, 30));
+
+      const root = gltf.scene;
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      root.position.sub(center);
+      root.position.y += size.y * 0.5 + 0.02;
+
+      setLoadProgress(90, 'Připravuji vrstvy…', '4/4 Kostra → orgány → svaly');
+      await new Promise(r => setTimeout(r, 20));
+
+      showRoot(root, label, { progressive: true });
+    } catch (e) {
+      console.error(e);
+      setHud('GLB fail → simple');
+      setLoadProgress(0, 'GLB selhal, jednoduchý model…', String(e.message || e));
+      toast('GLB nejde. Jednoduchý model.');
+      showRoot(buildSimpleBody(), 'Jednoduchý model', { progressive: false });
+    }
+  }
+
+  const MALE = 'https://cdn.jsdelivr.net/npm/open-anatomy-3d@0.1.0/models/anatomy-male.glb';
+  const FEMALE = 'https://cdn.jsdelivr.net/npm/open-anatomy-3d@0.1.0/models/anatomy-female.glb';
+  // Prefetch tip: prohlížeč může cacheovat při dalším otevření
+  try {
+    const link = document.createElement('link');
+    link.rel = 'prefetch';
+    link.href = MALE;
+    link.as = 'fetch';
+    link.crossOrigin = 'anonymous';
+    document.head.appendChild(link);
+  } catch (_) {}
+
+  loadGLB(MALE, 'Mužský model').catch(() => {
+    showRoot(buildSimpleBody(), 'Jednoduchý model (záloha)', { progressive: false });
+  });
+
+  // ===== interaction =====
+  let selected=null, quiz=null;
+  function paint(mesh){
+    if(!mesh) return;
+    const hex = mesh===selected ? 0xff8800 : mesh===hoveredMesh ? 0x3377ff : 0;
+    [].concat(mesh.material).forEach(m=>{ if(m?.emissive){ m.emissive.setHex(hex); m.emissiveIntensity = hex?0.6:0; }});
+  }
+  function select(mesh){ const old=selected; selected=mesh; paint(old); paint(mesh); }
+  function setHover(mesh){ const old=hoveredMesh; hoveredMesh=mesh; paint(old); paint(mesh); }
+  function clearActiveLabel() {
+    if (activeLabelEl) { activeLabelEl.remove(); activeLabelEl=null; }
+    activeLabelMesh = null;
+  }
+  const TIPS={"atlas": "První krční obratel, nese lebku a nemá tělo.", "axis": "Druhý krční obratel, má zub, kolem kterého se otáčí hlava.", "scaphoideum": "Zápěstní kůstka na straně palce, často se láme při pádu na ruku.", "olecranon": "Hrot lokte, upíná se na něj trojhlavý sval pažní.", "patella": "Sezamská kost ve šlaše čtyřhlavého svalu stehenního.", "calcaneus": "Největší zánártní kost, upíná se na ni Achillova šlacha.", "talus": "Spojuje bérec s nohou.", "temporale": "Obsahuje sluchové a rovnovážné ústrojí.", "occipitale": "Prochází jí velký týlní otvor pro míchu.", "manubrium": "Kloubí se s klíčními kostmi a prvními žebry.", "acromion": "Nejvyšší bod ramene, kloubí se s klíční kostí.", "collum femoris": "Časté místo zlomeniny ve stáří.", "collum chirurgicum": "Časté místo zlomeniny pažní kosti.", "mandibula": "Jediná pohyblivá kost lebky kromě sluchových kůstek.", "malleolus": "Kotník, tvoří vidlici hlezenního kloubu.", "sacrum": "Vzniká srůstem pěti křížových obratlů."};
+  const tip=la=>{ const l=(la||'').toLowerCase(), k=Object.keys(TIPS).find(k=>l.startsWith(k)||l.includes('os '+k)); if(k) return TIPS[k];
+    const G={caput:'Zaoblený konec kosti, obvykle kloubní.',collum:'Zúžené místo pod hlavicí.',corpus:'Hlavní, střední část.',processus:'Kostní výběžek, místo úponu nebo kloubu.',condylus:'Kloubní hrbol.',epicondylus:'Hrbol nad kondylem, začínají tu svaly.',tuberositas:'Drsnatina pro úpon svalu.',trochanter:'Velký hrbol pro úpon svalů.',phalanx:'Článek prstu.',phalanges:'Články prstu.',arcus:'Oblouk, chrání míchu.',extremitas:'Konec dlouhé kosti.',vertebra:'Obratel, část páteře.',costa:'Žebro, část hrudního koše.',ramus:'Rameno kosti.',angulus:'Úhel, ohyb nebo roh kosti.',os:'Samostatná kost.'};
+    const w=Object.keys(G).find(w=>l.startsWith(w)); return w?G[w]:'Část kostry, viz latinský název.'; };
+  function showInfo(mesh) {
+    const meta = meshMeta.get(mesh);
+    if (!meta) return;
+    select(mesh);
+    activeLabelMesh = mesh;
+    if (activeLabelEl) activeLabelEl.remove();
+    const el = document.createElement('div');
+    el.className = 'label-3d';
+    el.innerHTML = `<div class="cs">${meta.cs}</div>${meta.la?`<div class="la">${meta.la}</div>`:''}`;
+    document.getElementById('labels-layer').appendChild(el);
+    activeLabelEl = el;
+    infoEl.innerHTML = `
+      <div class="names"><div><small>Česky</small><div class="cs">${meta.cs}</div></div><div><small>Latinsky</small><div class="lat">${meta.la||'–'}</div></div></div>
+      <div class="sys">${SYSTEM_LABELS[meta.system]||''}</div>
+      ${(meta.desc||tip(meta.la))?`<div class="desc">${meta.desc||tip(meta.la)}</div>`:''}
+      ${detailsFor(meta).length?`<div class="parts"><div><b>Česky</b><i>Latinsky</i></div>${detailsFor(meta).map(([cs,la])=>`<div><b>${cs}</b><i>${la}</i></div>`).join('')}</div>`:''}
+      <div class="actions">
+        <button type="button" id="btn-isolate">${isolatedMesh===mesh?'Zrušit izolaci':'Izolovat'}</button>
+        <button type="button" id="btn-focus">Přiblížit</button>
+      </div>`;
+    document.getElementById('btn-isolate').onclick = () => {
+      if (isolatedMesh === mesh) {
+        isolatedMesh = null;
+        Object.keys(systemVisibility).forEach(s => setSystemVisibility(s, systemVisibility[s]));
+      } else {
+        isolatedMesh = mesh;
+        clickableMeshes.forEach(m => m.visible = m===mesh);
+        computeWallLayout();
+      }
+      showInfo(mesh);
+    };
+    document.getElementById('btn-focus').onclick = () => {
+      const c = meta.restCenter?.clone() || new THREE.Vector3();
+      controls.target.copy(c);
+      const dir = camera.position.clone().sub(controls.target).normalize();
+      camera.position.copy(c).add(dir.multiplyScalar(1.4));
+      controls.update();
+    };
+  }
+  function meshCenter(mesh) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    mesh.updateWorldMatrix(true, false);
+    return mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+  }
+  function projectActiveLabel() {
+    if (!activeLabelEl || !activeLabelMesh) return;
+    if (!activeLabelMesh.visible) { clearActiveLabel(); return; }
+    const pos = meshCenter(activeLabelMesh).project(camera);
+    if (pos.z > 1) { activeLabelEl.style.display='none'; return; }
+    activeLabelEl.style.display='block';
+    activeLabelEl.style.left = ((pos.x*0.5+0.5)*window.innerWidth)+'px';
+    activeLabelEl.style.top = ((-pos.y*0.5+0.5)*window.innerHeight)+'px';
+  }
+
+  // popisky všech viditelných struktur (bez překrývání)
+  let labelMode = 'off';
+  const allLabels = new Map();
+  function clearAllLabels() { allLabels.forEach(el => el.remove()); allLabels.clear(); }
+  function projectAllLabels() {
+    if (labelMode === 'off') return;
+    const placed = [];
+    const items = clickableMeshes.map(mesh => {
+      const meta = meshMeta.get(mesh);
+      if (!mesh.visible || meta.system === 'skin' || systemOpacity[meta.system] < 0.05) return { mesh, hide:true };
+      const c = meshCenter(mesh);
+      return { mesh, meta, dist: camera.position.distanceTo(c), p: c.project(camera) };
+    }).sort((a,b) => (a.dist||0) - (b.dist||0));
+    for (const it of items) {
+      let el = allLabels.get(it.mesh);
+      let show = !it.hide && it.p.z < 1 && Math.abs(it.p.x) < 0.95 && Math.abs(it.p.y) < 0.92;
+      if (show) {
+        const x = (it.p.x*0.5+0.5)*window.innerWidth, y = (-it.p.y*0.5+0.5)*window.innerHeight;
+        const text = labelMode === 'la' ? it.meta.la : it.meta.cs;
+        const short = text.split(/ \(| – /)[0];
+        const w = short.length*6.4 + 16;
+        show = placed.length < 40 && !placed.some(r => Math.abs(r.x-x) < (r.w+w)/2 && Math.abs(r.y-y) < 22);
+        if (show) {
+          placed.push({x,y,w});
+          if (!el) {
+            el = document.createElement('div'); el.className = 'mini-label';
+            document.getElementById('labels-layer').appendChild(el); allLabels.set(it.mesh, el);
+          }
+          el.textContent = short;
+          el.style.borderColor = '#' + colorFor(it.meta.key, it.meta.system).toString(16).padStart(6,'0');
+          el.style.left = x+'px'; el.style.top = y+'px';
+        }
+      }
+      if (el) el.style.display = show ? 'block' : 'none';
+    }
+  }
+
+  let measureMode=false, measurePts=[];
+  function getHits(e) {
+    pointer.x = (e.clientX/window.innerWidth)*2-1;
+    pointer.y = -(e.clientY/window.innerHeight)*2+1;
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.intersectObjects(clickableMeshes.filter(m=>m.visible), false);
+  }
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (drawMode||eraseMode||measureMode) return;
+    const hits = getHits(e);
+    setHover(hits[0]?.object || null);
+  });
+  let down=null;
+  renderer.domElement.addEventListener('pointerdown', e => { down={x:e.clientX,y:e.clientY}; });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX-down.x, e.clientY-down.y) > 8) return;
+    down=null;
+    if (e.button!==0 || drawMode||eraseMode) return;
+    if (measureMode) {
+      const hits = getHits(e);
+      if (!hits.length) return;
+      measurePts.push(hits[0].point.clone());
+      if (measurePts.length===2) {
+        const d = measurePts[0].distanceTo(measurePts[1]);
+        toast((d*100).toFixed(1)+' cm');
+        measurePts=[];
+      } else toast('Druhý bod…');
+      return;
+    }
+    const hits = getHits(e);
+    if (quiz) { if (hits.length) answer(hits[0].object); return; }
+    if (hits.length) showInfo(hits[0].object);
+    else {
+      select(null); clearActiveLabel();
+      infoEl.innerHTML = `<div class="cs">Klikni na strukturu</div><div class="lat">nebo vyhledej</div>`;
+    }
+  });
+
+  // Jen kostra, zkoušení, seznam
+  const REG={'Celá kostra':null,'Hlava':/^(skull|mandible)/,'Trup':/^(spine|ribs|sternum|pelvis)/,'Horní končetina':/^(clavicle|scapula|humerus|forearm|hand)/,'Dolní končetina':/^(femur|patella|lower_leg|foot)/};
+  const bar=document.createElement('div'); bar.id='study';
+  bar.innerHTML=`<button type="button">Jen kostra</button><button type="button">Zkoušení</button><button type="button">Seznam</button><select aria-label="Oblast">${Object.keys(REG).map(r=>`<option>${r}</option>`).join('')}</select><button type="button">Jen latinsky: ne</button>`;
+  document.body.appendChild(bar);
+  const [bOnly,bQuiz,bList,selReg,bLat]=bar.children;
+  const listEl=document.createElement('div'); listEl.id='parts-list'; listEl.hidden=true; document.body.appendChild(listEl);
+  let latinOnly=false; const wrong=new Map();
+  function onlySkeleton(){
+    isolatedMesh=null;
+    ['skin','muscles','skeleton','organs','vessels','nerves'].forEach(n=>{
+      setSystemVisibility(n, n==='skeleton');
+      document.querySelector(`[data-system="${n}"]`)?.classList.toggle('active', n==='skeleton');
+    });
+  }
+  function parts(){
+    const re=REG[selReg.value], u=new Map();
+    clickableMeshes.forEach(m=>{ const d=meshMeta.get(m); if(d.part && (!re||re.test(d.key))) u.set(d.cs,m); });
+    return [...u.values()];
+  }
+  bOnly.onclick=onlySkeleton;
+  bList.onclick=()=>{
+    if(!listEl.hidden){ listEl.hidden=true; return; }
+    const all=parts().sort((x,y)=>meshMeta.get(x).cs.localeCompare(meshMeta.get(y).cs,'cs',{numeric:true}));
+    listEl.innerHTML=`<b>${selReg.value}: ${all.length} částí</b><button type="button">Zavřít</button>`;
+    listEl.querySelector('button').onclick=()=>{ listEl.hidden=true; };
+    all.forEach(m=>{ const d=meshMeta.get(m), el=document.createElement('button'); el.type='button';
+      el.innerHTML=`${d.cs}<i>${d.la}</i>`;
+      el.onclick=()=>{ listEl.hidden=true; if(quiz) stopQuiz(); onlySkeleton(); showInfo(m); document.getElementById('btn-focus').click(); };
+      listEl.appendChild(el); });
+    const find=document.createElement('input'); find.type='search'; find.id='list-search'; find.placeholder='Hledat česky nebo latinsky';
+    listEl.querySelector('button').after(find);
+    const plain=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    find.oninput=()=>[...listEl.querySelectorAll('button')].slice(1).forEach(x=>x.hidden=!plain(x.textContent).includes(plain(find.value)));
+    listEl.hidden=false;
+  };
+  const save=()=>{ try{ localStorage.setItem('anat-wrong',JSON.stringify([...wrong.keys()])); }catch(e){} };
+  try{ JSON.parse(localStorage.getItem('anat-wrong')||'[]').forEach(k=>wrong.set(k,1)); }catch(e){}
+  const selMode=document.createElement('select'); selMode.setAttribute('aria-label','Typ zkoušení');
+  selMode.innerHTML='<option value="find">Najdi na modelu</option><option value="choose">Vyber název</option><option value="test">Test na čas (20)</option>';
+  const bCards=document.createElement('button'), bMenu=document.createElement('button'), bReset=document.createElement('button');
+  bCards.textContent='Kartičky'; bMenu.textContent='Učení ▾'; bReset.textContent='Smazat chyby';
+  [bCards,bMenu,bReset].forEach(x=>x.type='button');
+  bar.append(selMode,bCards,bReset); bar.prepend(bMenu);
+  bMenu.onclick=()=>bar.classList.toggle('closed');
+  if(innerWidth<600) bar.classList.add('closed');
+  bReset.onclick=()=>{ wrong.clear(); save(); toast('Chyby smazány'); };
+  const name=d=>latinOnly?d.la:d.cs;
+  const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+  const meshOf=cs=>clickableMeshes.find(m=>meshMeta.get(m).cs===cs);
+  function pick(all){
+    const again=all.filter(m=>wrong.has(meshMeta.get(m).cs));
+    let pool=quiz.mode!=='test' && again.length && quiz.n%2 ? again : all;
+    pool=pool.filter(m=>!quiz.seen.has(meshMeta.get(m).cs)); if(!pool.length){ quiz.seen.clear(); pool=all; }
+    const m=pool[Math.floor(Math.random()*pool.length)]; quiz.seen.add(meshMeta.get(m).cs); return m;
+  }
+  function ask(msg=''){
+    const all=parts();
+    if(all.length<4){ toast('V této oblasti je málo částí'); return stopQuiz(); }
+    if(quiz.mode==='test' && quiz.n>=20) return finish();
+    select(null);
+    const m=pick(all); quiz.q=meshMeta.get(m); quiz.open=false;
+    if(quiz.mode==='choose'){ select(m); focusMesh(m); quiz.opts=shuffle([m,...shuffle(all.filter(x=>x!==m)).slice(0,3)]).map(x=>meshMeta.get(x)); }
+    render(msg);
+  }
+  function focusMesh(m){
+    const c=meshMeta.get(m).restCenter, dir=camera.position.clone().sub(controls.target).normalize();
+    controls.target.copy(c); camera.position.copy(c).add(dir.multiplyScalar(1.4)); controls.update();
+  }
+  function render(msg){
+    const q=quiz.q, ch=quiz.mode==='choose', test=quiz.mode==='test';
+    infoEl.innerHTML=`<div class="lat">${msg}</div><div class="cs">${ch?'Co je zvýrazněné?':'Najdi: '+name(q)}</div><div class="lat">${ch||latinOnly?(quiz.open?q.cs:''):q.la}</div><div class="sys">Správně ${quiz.ok} z ${quiz.n}, k opakování ${wrong.size}</div><div class="actions"></div>`;
+    const box=infoEl.querySelector('.actions');
+    const btn=(t,fn)=>{ const x=document.createElement('button'); x.type='button'; x.textContent=t; x.onclick=fn; box.appendChild(x); };
+    if(ch) quiz.opts.forEach(o=>btn(name(o),()=>grade(o)));
+    if(!test && !ch) btn('Ukázat',()=>{ quiz.open=true; wrong.set(q.cs,1); save(); render('Vybarveno oranžově'); select(meshOf(q.cs)); });
+    btn('Přeskočit',()=>{ miss(); quiz.n++; ask(); });
+  }
+  function miss(){ wrong.set(quiz.q.cs,1); save(); quiz.bad[regionOf(quiz.q.key)]=(quiz.bad[regionOf(quiz.q.key)]||0)+1; }
+  const regionOf=k=>Object.keys(REG).find(r=>REG[r]?.test(k))||'Ostatní';
+  function grade(meta){
+    const q=quiz.q;
+    if(meta.cs===q.cs){ if(!quiz.open){ wrong.delete(q.cs); save(); } quiz.ok++; quiz.n++; ask('Správně: '+name(q)); }
+    else if(quiz.mode==='find'){ miss(); render('Tohle je: '+name(meta)+'. Zkus to znovu.'); }
+    else { miss(); quiz.n++; ask('Špatně, bylo to: '+name(q)); }
+  }
+  function answer(mesh){ if(quiz.mode==='choose') return; select(mesh); grade(meshMeta.get(mesh)); }
+  function finish(){
+    const sec=Math.round((Date.now()-quiz.t)/1000), bad=Object.entries(quiz.bad).map(([r,c])=>`${r}: ${c}`).join(', ');
+    const res=`Výsledek ${quiz.ok}/20 za ${sec} s`; stopQuiz();
+    infoEl.innerHTML=`<div class="cs">${res}</div><div class="lat">${bad?'Chyby podle oblastí: '+bad:'Bez chyb'}</div>`;
+  }
+  function stopQuiz(){ quiz=null; bQuiz.textContent='Zkoušení'; select(null); infoEl.innerHTML='<div class="cs">Klikni na strukturu</div>'; }
+  bQuiz.onclick=()=>{
+    if(quiz) return stopQuiz();
+    listEl.hidden=true; onlySkeleton(); clearActiveLabel(); clearAllLabels(); labelMode='off';
+    quiz={ok:0,n:0,mode:selMode.value,seen:new Set(),bad:{},t:Date.now()}; bQuiz.textContent='Ukončit'; ask();
+  };
+  selMode.onchange=()=>{ if(quiz) stopQuiz(); };
+  bCards.onclick=()=>{
+    if(quiz) stopQuiz();
+    const all=shuffle(parts().map(m=>meshMeta.get(m))).sort((x,y)=>wrong.has(y.cs)-wrong.has(x.cs));
+    if(!all.length) return toast('Žádné části');
+    let i=0, back=false;
+    const show=()=>{ const d=all[i];
+      listEl.innerHTML=`<b>Kartička ${i+1} z ${all.length}</b><button type="button" class="card">${back?d.cs:d.la}<i>klepni pro otočení</i></button><button type="button">Umím</button><button type="button">Neumím</button><button type="button">Zavřít</button>`;
+      const [card,yes,no,x]=listEl.querySelectorAll('button');
+      card.onclick=()=>{ back=!back; show(); };
+      const next=known=>{ known?wrong.delete(d.cs):wrong.set(d.cs,1); save(); i=(i+1)%all.length; back=false; show(); };
+      yes.onclick=()=>next(true); no.onclick=()=>next(false); x.onclick=()=>{ listEl.hidden=true; };
+    };
+    listEl.hidden=false; show();
+  };
+  selReg.onchange=()=>{ listEl.hidden=true; if(quiz) ask(); };
+  bLat.onclick=()=>{ latinOnly=!latinOnly; bLat.textContent='Jen latinsky: '+(latinOnly?'ano':'ne'); if(quiz) render(''); };
+
+  // UI
+  document.querySelectorAll('.section-label').forEach(lab => {
+    lab.addEventListener('click', () => lab.parentElement.classList.toggle('collapsed'));
+  });
+  document.querySelectorAll('[data-system]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sys = btn.dataset.system;
+      const next = !systemVisibility[sys];
+      setSystemVisibility(sys, next);
+      btn.classList.toggle('active', next);
+    });
+  });
+  document.querySelectorAll('[data-opacity]').forEach(sl => {
+    sl.addEventListener('input', () => setSystemOpacity(sl.dataset.opacity, +sl.value/100));
+  });
+  document.getElementById('explode').addEventListener('input', e => { explodeTarget = +e.target.value/100; });
+  const VIEWS = {
+    full:{pos:[1.2,1.5,3.2],t:[0,1,0]},
+    head:{pos:[0.2,1.75,1.1],t:[0,1.65,0]},
+    chest:{pos:[0.4,1.4,1.6],t:[0,1.3,0]},
+    abdomen:{pos:[0.4,1.1,1.5],t:[0,1.0,0]}
+  };
+  document.querySelectorAll('[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = VIEWS[btn.dataset.view]; if (!v) return;
+      camera.position.set(...v.pos); controls.target.set(...v.t); controls.update();
+    });
+  });
+  document.getElementById('btn-autorotate').addEventListener('click', e => {
+    controls.autoRotate = !controls.autoRotate;
+    e.currentTarget.classList.toggle('active-blue', controls.autoRotate);
+  });
+  document.getElementById('btn-theme').addEventListener('click', e => {
+    const light = !document.body.classList.contains('light');
+    document.body.classList.toggle('light', light);
+    e.currentTarget.textContent = light ? 'Tmavý' : 'Světlý';
+    scene.background = new THREE.Color(light ? 0xe8ecf1 : 0x1a2230);
+    ground.material.color.set(light ? 0xcfd6de : 0x243040);
+    renderer.setClearColor(light ? 0xe8ecf1 : 0x1a2230, 1);
+  });
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    if (currentRoot) frameCamera(currentRoot);
+    controls.autoRotate = false;
+    document.getElementById('btn-autorotate').classList.remove('active-blue');
+    explodeTarget = 0; document.getElementById('explode').value = 0;
+    isolatedMesh = null;
+    Object.keys(systemVisibility).forEach(s => setSystemVisibility(s, systemVisibility[s]));
+  });
+  document.getElementById('btn-male').addEventListener('click', () => {
+    document.getElementById('btn-male').classList.add('active');
+    document.getElementById('btn-female').classList.remove('active');
+    document.getElementById('btn-simple').classList.remove('active');
+    loadGLB(MALE, 'Mužský model');
+  });
+  document.getElementById('btn-female').addEventListener('click', () => {
+    document.getElementById('btn-female').classList.add('active');
+    document.getElementById('btn-male').classList.remove('active');
+    document.getElementById('btn-simple').classList.remove('active');
+    loadGLB(FEMALE, 'Ženský model');
+  });
+  document.getElementById('btn-simple').addEventListener('click', () => {
+    document.getElementById('btn-simple').classList.add('active');
+    document.getElementById('btn-male').classList.remove('active');
+    document.getElementById('btn-female').classList.remove('active');
+    showRoot(buildSimpleBody(), 'Jednoduchý model');
+  });
+  document.getElementById('ui-hide').addEventListener('click', () => {
+    document.body.classList.add('menu-collapsed');
+    toast('Menu: ☰ vlevo nahoře');
+  });
+  document.getElementById('menu-toggle').addEventListener('click', () => {
+    document.body.classList.remove('menu-collapsed');
+  });
+
+  // barvy a popisky
+  for (const [attr, apply] of [['colorMode', v => { colorMode = v; recolor(); }], ['labelMode', v => { labelMode = v; clearAllLabels(); }]]) {
+    const css = attr === 'colorMode' ? 'data-color-mode' : 'data-label-mode';
+    const btns = document.querySelectorAll(`[${css}]`);
+    btns.forEach(btn => btn.addEventListener('click', () => {
+      apply(btn.dataset[attr]);
+      btns.forEach(b => b.classList.toggle('active-blue', b === btn));
+    }));
+  }
+
+  // search
+  const searchInput = document.getElementById('search');
+  const searchResults = document.getElementById('search-results');
+  searchInput.addEventListener('input', () => {
+    const q = fold(searchInput.value.trim());
+    if (!q) { searchResults.style.display='none'; return; }
+    const hits = [];
+    clickableMeshes.forEach(mesh => {
+      const meta = meshMeta.get(mesh);
+      if (!meta) return;
+      const sub = detailsFor(meta).find(([cs,la]) => fold(cs+' '+la).includes(q));
+      const main = fold(meta.cs+' '+meta.la+' '+meta.rawName).includes(q);
+      if (main || sub) hits.push({mesh, meta, sub: main ? null : sub});
+    });
+    hits.sort((a,b) => (a.sub?1:0) - (b.sub?1:0));
+    searchResults.innerHTML = hits.slice(0,30).map((h,i)=> h.sub
+      ? `<div data-i="${i}"><strong>${h.sub[0]}</strong><div class="la">${h.sub[1]} · ${h.meta.cs}</div></div>`
+      : `<div data-i="${i}"><strong>${h.meta.cs}</strong><div class="la">${h.meta.la||''}</div></div>`
+    ).join('') || '<div>Nic</div>';
+    searchResults.style.display='block';
+    searchResults.querySelectorAll('[data-i]').forEach(el => {
+      el.addEventListener('click', () => {
+        const h = hits[+el.dataset.i];
+        if (h.meta.system && !systemVisibility[h.meta.system]) {
+          systemVisibility[h.meta.system]=true;
+          document.querySelector(`[data-system="${h.meta.system}"]`)?.classList.add('active');
+          setSystemVisibility(h.meta.system, true);
+        }
+        showInfo(h.mesh);
+        const c = h.meta.restCenter?.clone() || new THREE.Vector3();
+        controls.target.copy(c);
+        camera.position.set(c.x+1, c.y+0.3, c.z+1.4);
+        controls.update();
+        searchResults.style.display='none';
+      });
+    });
+  });
+
+  // draw
+  const drawCanvas = document.getElementById('draw-canvas');
+  const drawCtx = drawCanvas.getContext('2d');
+  let drawMode=false, eraseMode=false, drawing=false, drawColor='#ff4757', brushSize=5, lastX=0, lastY=0;
+  function resizeDraw() {
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    drawCanvas.width = window.innerWidth * dpr;
+    drawCanvas.height = window.innerHeight * dpr;
+    drawCanvas.style.width = window.innerWidth+'px';
+    drawCanvas.style.height = window.innerHeight+'px';
+    drawCtx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  resizeDraw();
+  function setDrawState() {
+    drawCanvas.classList.toggle('active', drawMode||eraseMode);
+    controls.enabled = !(drawMode||eraseMode);
+    document.getElementById('btn-draw').classList.toggle('active-blue', drawMode&&!eraseMode);
+    document.getElementById('btn-erase').classList.toggle('active-blue', eraseMode);
+  }
+  document.getElementById('btn-draw').onclick = () => { drawMode=!drawMode; if(drawMode) eraseMode=false; setDrawState(); };
+  document.getElementById('btn-erase').onclick = () => { eraseMode=!eraseMode; if(eraseMode) drawMode=true; setDrawState(); };
+  document.getElementById('btn-clear-draw').onclick = () => drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);
+  document.querySelectorAll('.color-dot').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.color-dot').forEach(b=>b.classList.remove('selected'));
+      btn.classList.add('selected'); drawColor=btn.dataset.color; eraseMode=false; setDrawState();
+    };
+  });
+  document.getElementById('brush-size').oninput = e => brushSize=+e.target.value;
+  function pos(e){ const r=drawCanvas.getBoundingClientRect(); const s=e.touches?e.touches[0]:e; return {x:s.clientX-r.left,y:s.clientY-r.top}; }
+  drawCanvas.addEventListener('pointerdown', e => { if(!drawMode&&!eraseMode)return; drawing=true; const p=pos(e); lastX=p.x; lastY=p.y; });
+  drawCanvas.addEventListener('pointermove', e => {
+    if(!drawing)return;
+    const p=pos(e);
+    drawCtx.beginPath(); drawCtx.moveTo(lastX,lastY); drawCtx.lineTo(p.x,p.y);
+    if(eraseMode){ drawCtx.globalCompositeOperation='destination-out'; drawCtx.lineWidth=brushSize*3; }
+    else { drawCtx.globalCompositeOperation='source-over'; drawCtx.strokeStyle=drawColor; drawCtx.lineWidth=brushSize; }
+    drawCtx.lineCap='round'; drawCtx.stroke(); lastX=p.x; lastY=p.y;
+  });
+  drawCanvas.addEventListener('pointerup', ()=>{ drawing=false; drawCtx.globalCompositeOperation='source-over'; });
+  document.getElementById('btn-save-draw').onclick = () => {
+    try { localStorage.setItem('anatomie-draw', drawCanvas.toDataURL()); toast('Uloženo'); } catch { toast('Nelze uložit'); }
+  };
+  document.getElementById('btn-load-draw').onclick = () => {
+    const d = localStorage.getItem('anatomie-draw'); if(!d){ toast('Nic uloženo'); return; }
+    const img = new Image();
+    img.onload = () => { drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height); drawCtx.drawImage(img,0,0,window.innerWidth,window.innerHeight); toast('Načteno'); };
+    img.src = d;
+  };
+  document.getElementById('btn-measure').onclick = e => {
+    measureMode=!measureMode; e.currentTarget.classList.toggle('active-blue', measureMode);
+    measurePts=[]; toast(measureMode?'Měření: 2 body':'Měření off');
+  };
+  document.getElementById('btn-screenshot').onclick = () => {
+    renderer.render(scene, camera);
+    const out = document.createElement('canvas');
+    out.width = renderer.domElement.width; out.height = renderer.domElement.height;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(renderer.domElement,0,0);
+    ctx.drawImage(drawCanvas,0,0,out.width,out.height);
+    out.toBlob(b => { const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='anatomie.png'; a.click(); });
+  };
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    resizeDraw();
+  });
+
+  function animate() {
+    requestAnimationFrame(animate);
+    if (Math.abs(explodeCurrent-explodeTarget)>0.001) {
+      explodeCurrent += (explodeTarget-explodeCurrent)*0.1;
+      applyExplode(explodeCurrent);
+    }
+    controls.update();
+    projectActiveLabel();
+    projectAllLabels();
+    renderer.render(scene, camera);
+  }
+  animate();
+  setHud('running · ' + clickableMeshes.length + ' parts');
+  </script>
+</body>
+</html>

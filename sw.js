@@ -1,6 +1,6 @@
-const C = 'anatomie-v2';
+const C = 'anatomie-v3';
 self.addEventListener('install', e => e.waitUntil(caches.open(C)
-  .then(c => c.addAll(['./', './index.html', './icon.png', './ai.js'].map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
+  .then(c => c.addAll(['./', './index.html', './icon.png', './ai.js', './install.js', './manifest.webmanifest', './icon-512.png'].map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(k => Promise.all(k.filter(n => n.startsWith('anatomie-') && n !== C).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
