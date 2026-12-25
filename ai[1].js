@@ -1,5 +1,5 @@
 // SEM vlož adresu svého Cloudflare Workeru:
-const AI_URL = '';
+const AI_URL = 'https://anatomie-ai.neco.workers.dev';
 (() => {
   const css = document.createElement('style');
   css.textContent = `#ai-btn{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:33}
